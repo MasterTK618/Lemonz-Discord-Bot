@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, EmbedBuilder,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
-  RoleSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
+  RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle,
   PermissionFlagsBits
 } = require("discord.js");
 const db = require("./store");
@@ -15,23 +15,29 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 const embed = (title, description) => new EmbedBuilder().setColor(YELLOW).setTitle(title).setDescription(description).setFooter({ text: "Lemonz Management" }).setTimestamp();
 const clean = s => String(s || "").replace(/[<>@]/g, "");
 const tracked = q => db.allUsers().find(u => u.robloxId === String(q).toLowerCase() || u.username.toLowerCase() === String(q).toLowerCase());
-const allowed = (i, area) => {
-  const roles = db.settings(i.guildId).permissions[area] || [];
-  if (!roles.length) return i.guild?.ownerId === i.user.id || i.memberPermissions?.has(PermissionFlagsBits.Administrator);
-  return i.guild?.ownerId === i.user.id || i.member?.roles?.cache?.some(r => roles.includes(r.id));
+const authorityGuildId = process.env.DISCORD_GUILD_ID_1;
+const allowed = async (i, area) => {
+  if (!i.guild || !authorityGuildId) return false;
+  const authorityGuild = await client.guilds.fetch(authorityGuildId).catch(() => null);
+  if (!authorityGuild) return false;
+  const member = await authorityGuild.members.fetch(i.user.id).catch(() => null);
+  if (!member) return false;
+  if (member.id === authorityGuild.ownerId || member.permissions.has(PermissionFlagsBits.Administrator)) return true;
+  const roles = db.settings(authorityGuildId).permissions[area] || [];
+  return roles.length > 0 && member.roles.cache.some(r => roles.includes(r.id));
 };
-const gate = (i, area) => {
-  if (allowed(i, area)) return true;
-  i.reply({ content: "You do not have permission to use this section.", ephemeral: true });
+const gate = async (i, area) => {
+  if (await allowed(i, area)) return true;
+  await i.reply({ content: "You do not have permission to use this section. Lemonz checks your roles in the main management server.", ephemeral: true });
   return false;
 };
 const log = async (guild, e) => {
-  const id = process.env.LOG_CHANNEL_ID;
+  if (!guild) return;
+  const id = db.settings(guild.id).logChannelId;
   if (!id) return;
-  const ch = await client.channels.fetch(id).catch(() => null);
-  if (!ch?.isTextBased()) { console.error("Configured LOG_CHANNEL_ID is unavailable or is not a text channel."); return; }
-  if (process.env.LOG_GUILD_ID && ch.guildId !== process.env.LOG_GUILD_ID) { console.error("LOG_CHANNEL_ID does not belong to LOG_GUILD_ID."); return; }
-  ch.send({ embeds: [e] }).catch(err => console.error("Could not send audit log:", err));
+  const ch = await guild.channels.fetch(id).catch(() => null);
+  if (!ch?.isTextBased()) { console.error("The configured audit channel is unavailable in guild " + guild.id); return; }
+  await ch.send({ embeds: [e] }).catch(err => console.error("Could not send audit log:", err));
 };
 const target = (name, description) => new SlashCommandBuilder().setName(name).setDescription(description)
   .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true));
@@ -138,7 +144,7 @@ client.on("interactionCreate", async i => {
         return i.reply({ embeds: [embed("Weekly Activity Leaderboard", lines.join("\n"))] });
       }
       if (cmd === "activitycheck") {
-        if (!gate(i, "activity")) return;
+        if (!(await gate(i, "activity"))) return;
         const req = db.settings(i.guildId).requirements, name = i.options.getString("username");
         const list = name ? [tracked(name)].filter(Boolean) : db.allUsers();
         if (!list.length) return i.reply({ content: "No tracked Roblox users found.", ephemeral: true });
@@ -158,7 +164,7 @@ client.on("interactionCreate", async i => {
         return i.reply({ embeds: [embed("Activity Updated", "Added **" + minutes + " minutes** and **" + sessions + " sessions** to " + found.username + ".")] });
       }
       if (["promote", "demote", "setrank"].includes(cmd)) {
-        if (!gate(i, "ranking")) return;
+        if (!(await gate(i, "ranking"))) return;
         const found = await roblox.lookupUser(i.options.getString("username")), roleId = i.options.getString("role");
         if (!db.settings(i.guildId).ranks.some(r => String(r.id) === roleId)) return i.reply({ content: "That role ID is not in Settings. Add it to the configured Roblox rank list first.", ephemeral: true });
         await roblox.assignRole(found.id, roleId);
@@ -170,7 +176,7 @@ client.on("interactionCreate", async i => {
         return i.reply({ embeds: [e] });
       }
       if (cmd === "strike") {
-        if (!gate(i, "punishments")) return;
+        if (!(await gate(i, "punishments"))) return;
         const found = await roblox.lookupUser(i.options.getString("username")), u = db.getUser(found.id, found.username);
         const reason = i.options.getString("reason");
         const s = { id: crypto.randomBytes(3).toString("hex").toUpperCase(), reason, by: i.user.id, at: new Date().toISOString(), expiresAt: Date.now() + 14*86400000 };
@@ -198,21 +204,21 @@ client.on("interactionCreate", async i => {
         return i.reply({ embeds: [e] });
       }
       if (cmd === "settings") {
-        if (!gate(i, "settings")) return;
+        if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
         return i.reply({ ...panel(), ephemeral: true });
       }
     }
 
     if (i.isStringSelectMenu() && i.customId === "cfg_area") {
-      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
-      const area = i.values[0], current = db.settings(i.guildId).permissions[area] || [];
-      const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select every role allowed").setMinValues(0).setMaxValues(25);
+      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
+      const area = i.values[0], current = db.settings(authorityGuildId).permissions[area] || [];
+      const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select roles from the main management server").setMinValues(0).setMaxValues(25);
       return i.reply({ content: "**" + area + "** — choose multiple roles. An empty selection means owner/administrator only.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
     }
     if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_roles:")) {
       if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
       const area = i.customId.split(":")[1];
-      db.settings(i.guildId).permissions[area] = i.values;
+      db.settings(authorityGuildId).permissions[area] = i.values;
       await db.save();
       return i.update({ content: "Saved " + i.values.length + " authorized role(s) for " + area + ".", components: [] });
     }
@@ -234,8 +240,15 @@ client.on("interactionCreate", async i => {
       return i.reply({ content: "Saved Roblox role **" + name + "** (" + id + ").", ephemeral: true });
     }
     if (i.isButton() && i.customId === "cfg_logs") {
-      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
-      return i.reply({ content: "Set LOG_GUILD_ID and LOG_CHANNEL_ID in your Bot-Hosting Environment tab, then restart the bot. Logs from both command servers will be sent to that channel.", ephemeral: true });
+      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
+      const selector = new ChannelSelectMenuBuilder().setCustomId("cfg_log_channel").setPlaceholder("Choose this server's audit log channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
+      return i.reply({ content: "Choose the audit log channel for **this server**. Each server stores its own destination.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
+    }
+    if (i.isChannelSelectMenu() && i.customId === "cfg_log_channel") {
+      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
+      db.settings(i.guildId).logChannelId = i.values[0];
+      await db.save();
+      return i.update({ content: "Saved this server's audit log channel.", components: [] });
     }
   } catch (err) {
     console.error(err);
@@ -262,7 +275,7 @@ function startActivityApi() {
       res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, robloxUserId: u.robloxId }));
     } catch (e) { res.writeHead(400, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: e.message })); }
   });
-  server.listen(Number(process.env.PORT || 3000), "0.0.0.0", () => console.log("Activity API listening"));
+  server.listen(Number(process.env.SERVER_PORT || process.env.PORT || 3000), "0.0.0.0", () => console.log("Activity API listening"));
 }
 
 async function main() {
