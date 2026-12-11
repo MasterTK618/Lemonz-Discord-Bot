@@ -139,7 +139,7 @@ client.on("interactionCreate", async i => {
           "`/promote`, `/demote`, `/setrank` — Change a Roblox group rank.",
           "",
           "**Punishments**",
-          "`/punish` — Issue a warn, strike, demotion, or termination. The member must be linked so the bot can DM them.",
+          "`/punish` — Issue a reminder, strike, demotion, or termination. Select a Discord user to receive the notice by DM.",
           "`/history` — View a member\u2019s punishment history.",
           "",
           "**Settings**",
@@ -338,7 +338,7 @@ client.on("interactionCreate", async i => {
       if(!(await allowed(i,"settings")))return i.reply({components:[embed("🔒 Settings access required","You cannot edit punishment messages.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
       const messages=db.settings(i.guildId).punishmentMessages;
       const modal=new ModalBuilder().setCustomId("cfg_messages_modal:"+i.guildId).setTitle("Punishment DM messages");
-      const fields=[["warn","Warn message"],["strike","Strike message"],["demotion","Demotion message"],["termination","Termination message"]];
+      const fields=[["warn","Reminder message"],["strike","Strike message"],["demotion","Demotion message"],["termination","Termination message"]];
       modal.addComponents(...fields.map(([key,label])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(900).setValue(messages[key]))));
       return i.showModal(modal);
     }
