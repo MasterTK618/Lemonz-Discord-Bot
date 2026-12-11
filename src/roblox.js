@@ -24,6 +24,17 @@ async function membership(userId) {
   const body = await r.json();
   return (body.groupMemberships || [])[0] || null;
 }
+let groupRolesCache = { fetchedAt: 0, roles: [] };
+async function getGroupRoles() {
+  const group = process.env.ROBLOX_GROUP_ID;
+  if (!group) throw new Error("Configure ROBLOX_GROUP_ID first.");
+  if (Date.now() - groupRolesCache.fetchedAt < 5 * 60 * 1000 && groupRolesCache.roles.length) return groupRolesCache.roles;
+  const r = await fetch("https://groups.roblox.com/v1/groups/" + encodeURIComponent(group) + "/roles");
+  if (!r.ok) throw new Error("Could not load Roblox group ranks (" + r.status + ").");
+  const body = await r.json();
+  groupRolesCache = { fetchedAt: Date.now(), roles: (body.roles || []).map(x => ({ id: String(x.id), name: x.name, rank: x.rank })) };
+  return groupRolesCache.roles;
+}
 async function assignRole(userId, roleId) {
   const group = process.env.ROBLOX_GROUP_ID, key = process.env.ROBLOX_OPEN_CLOUD_API_KEY;
   if (!group || !key) throw new Error("Configure ROBLOX_GROUP_ID and ROBLOX_OPEN_CLOUD_API_KEY first.");
@@ -37,4 +48,4 @@ async function assignRole(userId, roleId) {
   if (!r.ok) throw new Error("Roblox role assignment failed (" + r.status + "): " + (await r.text()).slice(0, 200));
   return r.json();
 }
-module.exports = { lookupUser, getProfile, verifyBio, assignRole };
+module.exports = { lookupUser, getProfile, verifyBio, getGroupRoles, assignRole };
