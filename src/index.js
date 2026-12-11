@@ -34,6 +34,10 @@ const allowed = async (i, area) => {
   return roles.length > 0 && member.roles.cache.some(r => roles.includes(r.id));
 };
 const sendReply = async (i, payload) => {
+  if (payload?.content && !payload.components) {
+    const content=payload.content, ephemeral=payload.ephemeral, flags=(payload.flags||0)|MessageFlags.IsComponentsV2;
+    payload={components:[embed("🍋 Lemonz",content)],flags,...(ephemeral?{ephemeral:true}:{})};
+  }
   if (i.deferred) return i.editReply(payload);
   if (i.replied) return i.followUp(payload);
   return i.reply(payload);
@@ -59,7 +63,7 @@ const commands = [
   new SlashCommandBuilder().setName("leaderboard").setDescription("View the top 12 weekly activity records").toJSON(),
   target("activity","View a member's weekly and overall activity"),
   new SlashCommandBuilder().setName("activityreport").setDescription("View activity for a staff team").addStringOption(o=>o.setName("team").setDescription("Staff team").setRequired(true).addChoices({name:"Management",value:"management"},{name:"Coordinators",value:"coordinators"},{name:"Executives",value:"executives"})).toJSON(),
-  new SlashCommandBuilder().setName("adjust-activity").setDescription("Add, subtract, or set activity").addStringOption(o=>o.setName("action").setDescription("Adjustment action").setRequired(true).addChoices({name:"Add",value:"add"},{name:"Subtract",value:"subtract"},{name:"Set",value:"set"})).addStringOption(o=>o.setName("type").setDescription("Activity type").setRequired(true).addChoices({name:"Minutes",value:"minutes"},{name:"Shifts",value:"shifts"})).addStringOption(o=>o.setName("roblox_username").setDescription("Roblox username").setRequired(true)).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setMinValue(0).setRequired(true)).toJSON(),
+  targetOptions(new SlashCommandBuilder().setName("adjust-activity").setDescription("Add, subtract, or set activity")).addStringOption(o=>o.setName("action").setDescription("Adjustment action").setRequired(true).addChoices({name:"Add",value:"add"},{name:"Subtract",value:"subtract"},{name:"Set",value:"set"})).addStringOption(o=>o.setName("type").setDescription("Activity type").setRequired(true).addChoices({name:"Minutes",value:"minutes"},{name:"Shifts",value:"shifts"})).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setMinValue(0).setRequired(true)).toJSON(),
   ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
   targetOptions(new SlashCommandBuilder().setName("punish").setDescription("Issue a staff punishment")).addStringOption(o=>o.setName("type").setDescription("Punishment type").setRequired(true).addChoices({name:"Warn",value:"warn"},{name:"Strike",value:"strike"},{name:"Demotion",value:"demotion"},{name:"Termination",value:"termination"})).addStringOption(o=>o.setName("reason").setDescription("Reason").setRequired(true)).addBooleanOption(o=>o.setName("change_rank").setDescription("True changes their rank; False only records it").setRequired(false)).addStringOption(o=>o.setName("rank").setDescription("Rank to assign when change_rank is True").setAutocomplete(true).setRequired(false)).toJSON(),
   target("history","View a member's punishment history"),
@@ -172,7 +176,7 @@ client.on("interactionCreate", async i => {
           "**Staff tracked:** " + users.length + " · **Meeting requirements:** " + passed + "\n**Weekly target:** " + req.minutes + " minutes and " + req.sessions + " sessions\n\n" + lines.join("\n") + (users.length > 40 ? "\n…and " + (users.length-40) + " more." : ""))], flags: MessageFlags.IsComponentsV2 });
       }
       if(cmd==="adjust-activity"){
-        if(!(await gate(i,"activity")))return;const found=await roblox.lookupUser(i.options.getString("roblox_username")),u=db.getUser(found.id,found.username),action=i.options.getString("action"),type=i.options.getString("type"),amount=i.options.getInteger("amount"),field=type==="minutes"?"activityMinutes":"activitySessions",all=type==="minutes"?"activityMinutesAllTime":"activitySessionsAllTime",old=u[field];
+        if(!(await gate(i,"activity")))return;const {found,record:u}=await resolveTarget(i),action=i.options.getString("action"),type=i.options.getString("type"),amount=i.options.getInteger("amount"),field=type==="minutes"?"activityMinutes":"activitySessions",all=type==="minutes"?"activityMinutesAllTime":"activitySessionsAllTime",old=u[field];
         const next=action==="add"?old+amount:action==="subtract"?Math.max(0,old-amount):amount,delta=next-old;u[field]=next;u[all]=Math.max(0,u[all]+delta);await db.save();
         const e=embed("🛠️ Activity Updated","**"+clean(found.username)+"**\n"+type+": **"+old+" → "+next+"**\nAction: **"+action+"**\nBy: <@"+i.user.id+">");await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
@@ -193,6 +197,7 @@ client.on("interactionCreate", async i => {
 
       if(cmd==="punish"){
         if(!(await gate(i,"punishments")))return;const {found,record:u,recipient}=await resolveTarget(i),type=i.options.getString("type"),reason=i.options.getString("reason"),change=i.options.getBoolean("change_rank"),rankId=i.options.getString("rank");let selected=null;
+        if(change===true&&!["demotion","termination"].includes(type))return sendReply(i,{components:[embed("⚠️ Rank change not available","The True/False rank option only applies to demotion and termination.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         if(["demotion","termination"].includes(type)&&change===true){if(!rankId)return sendReply(i,{components:[embed("⚠️ Rank required","You selected **True**. Choose the Roblox rank to assign.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});const roles=await roblox.getGroupRoles();selected=roles.find(r=>String(r.id)===rankId);if(!selected)throw new Error("That Roblox rank was not found. Select it again.");await roblox.assignRole(found.id,rankId);u.rankHistory.push({action:type,roleId:rankId,rankName:selected.name,by:i.user.id,at:new Date().toISOString()});}
         else if(rankId)return sendReply(i,{components:[embed("⚠️ Rank option ignored","Choose **True** for change_rank before selecting a rank. False leaves their rank unchanged.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         const p={type,reason,by:i.user.id,at:new Date().toISOString(),rankChanged:Boolean(selected),newRankName:selected?.name||null};u.punishments.push(p);if(type==="strike")u.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:p.at,expiresAt:Date.now()+14*86400000});await db.save();
