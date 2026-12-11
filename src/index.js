@@ -10,7 +10,7 @@ const {
 const db = require("./store");
 const roblox = require("./roblox");
 const YELLOW = 0xF5C542;
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
 
 const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Management"));
 const clean = s => String(s || "").replace(/[<>@]/g, "");
@@ -310,8 +310,7 @@ client.on("interactionCreate", async i => {
       return sendReply(i, { components: [embed("Permissions saved", "Saved " + i.values.length + " allowed role(s) for **" + area + "**.")], flags: MessageFlags.IsComponentsV2 });
     }
     if (i.isButton() && i.customId === "cfg_activity") {
-      await i.deferReply({ ephemeral: true });
-      if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access required.", ephemeral: true });
+      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access required.", ephemeral: true });
       const req = db.settings(i.guildId).requirements;
       const modal = new ModalBuilder().setCustomId("cfg_activity_modal:" + i.guildId).setTitle("Weekly activity requirements");
       const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Required minutes per week").setStyle(TextInputStyle.Short).setRequired(true).setValue(String(req.minutes)).setMaxLength(5);
