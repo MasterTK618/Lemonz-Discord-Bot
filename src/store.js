@@ -9,7 +9,8 @@ const weekKey = () => {
 const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, settings: {
   theme: "yellow", requirements: { minutes: 90, sessions: 1 },
   permissions: { activity: [], ranking: [], punishments: [], settings: [] },
-  ranks: [], logChannelId: null
+  ranks: [], logChannelId: null,
+  teams: { management: [], coordinators: [], executives: [] }
 }, guildSettings: {}});
 let db = defaults();
 let queue = Promise.resolve();
@@ -28,6 +29,7 @@ function settings(guildId) {
   const current = db.guildSettings[guildId];
   current.requirements = { ...base.requirements, ...(current.requirements || {}) };
   current.permissions = { ...base.permissions, ...(current.permissions || {}) };
+  current.teams = { ...base.teams, ...(current.teams || {}) };
   return current;
 }
 function save() {
