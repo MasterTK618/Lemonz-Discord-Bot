@@ -6,11 +6,16 @@ const weekKey = () => {
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 };
-const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, settings: {
+const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, settings: {
   theme: "yellow", requirements: { minutes: 90, sessions: 1 },
   permissions: { activity: [], ranking: [], punishments: [], settings: [] },
   ranks: [], logChannels: { activity: null, ranking: null, punishments: null },
-  punishmentMessages: { warn: "A staff warning has been recorded.\nReason: {reason}", strike: "A staff strike has been recorded.\nReason: {reason}", demotion: "A staff demotion has been recorded.\nReason: {reason}", termination: "Your staff role has been terminated.\nReason: {reason}" },
+  punishmentMessages: {
+    warn: "# 🍋 Reminder\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has formally issued you a **Reminder**. No further punishment is being issued at this time. This reminder is not appealable.\n\n> **Reason:** {reason}\n\nWe hope you take this opportunity to improve. If you have questions, please contact a member of Staffing.\n\n-# This is your only reminder. Your next punishment will result in a strike. This reminder expires on **{expires}**.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*",
+    strike: "# 🍋 Strike Notice\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has issued you a **Strike**. Lemonz has standards for all staff to follow; please refer to your handbook if you have questions.\n\n> **Reason:** {reason}\n> **Strike:** {strike_number}/2\n> -# Lemonz follows a two-strike policy. Any further punishment may result in more serious action regarding your staffing.\n\nWe hope you take this opportunity to improve. If you have questions or wish to appeal, please use the form below.\n\n**Appeal Form:** [Click Here!](https://forms.gle/NqVb2jDMGs6WWFoUA)\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*",
+    demotion: "# 🍋 Demotion Notice\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has issued you a **Demotion**.\n\n> **Reason:** {reason}\n> **New Rank:** {rank}\n\nIf you have questions or wish to appeal, please contact a member of Staffing.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*",
+    termination: "# 🍋 Termination Notice\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has formally issued you a **Termination** from the staff team.\n\n> **Reason:** {reason}\n\nIf you have questions or wish to appeal, please contact a member of Staffing.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*"
+  },
   teams: { management: [], coordinators: [], executives: [] }
 }, guildSettings: {}});
 let db = defaults();
@@ -19,7 +24,7 @@ function load() {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (!fs.existsSync(file)) return save();
   const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-  db = { ...defaults(), ...parsed };
+  db = { ...defaults(), ...parsed, discordPunishments: parsed.discordPunishments || {} };
   db.settings = { ...defaults().settings, ...(parsed.settings || {}) };
   db.settings.permissions = { ...defaults().settings.permissions, ...((parsed.settings || {}).permissions || {}) };
 }
