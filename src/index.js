@@ -218,14 +218,14 @@ client.on("interactionCreate", async i => {
       if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
       const area = i.values[0], current = db.settings(authorityGuildId).permissions[area] || [];
       const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select roles from the main management server").setMinValues(0).setMaxValues(25);
-      return i.reply({ content: "**" + area + "** — choose multiple roles. An empty selection means owner/administrator only.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
+      return i.reply({ components: [embed("Choose allowed roles", "Select the Server 1 roles that may use **" + area + "** commands. Selecting none means owner and administrators only."), new ActionRowBuilder().addComponents(selector)], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
     }
     if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_roles:")) {
       if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access required.", ephemeral: true });
       const area = i.customId.split(":")[1];
       db.settings(authorityGuildId).permissions[area] = i.values;
       await db.save();
-      return i.update({ content: "Saved " + i.values.length + " authorized role(s) for " + area + ".", components: [] });
+      return i.update({ components: [embed("Permissions saved", "Saved " + i.values.length + " allowed role(s) for **" + area + "**.")], flags: MessageFlags.IsComponentsV2 });
     }
     if (i.isButton() && i.customId === "cfg_ranks") {
       if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access required.", ephemeral: true });
@@ -242,12 +242,12 @@ client.on("interactionCreate", async i => {
       const ranks = db.settings(authorityGuildId).ranks, at = ranks.findIndex(r => String(r.id) === id);
       if (at >= 0) ranks[at] = { id, name }; else ranks.push({ id, name });
       await db.save();
-      return i.reply({ content: "Saved Roblox role **" + name + "** (" + id + ").", ephemeral: true });
+      return i.reply({ components: [embed("Roblox rank saved", "Saved **" + name + "** with role ID **" + id + "**.")], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
     }
     if (i.isButton() && i.customId === "cfg_logs") {
       if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
       const selector = new ChannelSelectMenuBuilder().setCustomId("cfg_log_channel").setPlaceholder("Choose this server's audit log channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
-      return i.reply({ content: "Choose the audit log channel for **this server**. Each server stores its own destination.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
+      return i.reply({ components: [embed("Choose audit log channel", "Select a text channel in **this server**. Each server has its own log destination."), new ActionRowBuilder().addComponents(selector)], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
     }
     if (i.isChannelSelectMenu() && i.customId === "cfg_log_channel") {
       if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
