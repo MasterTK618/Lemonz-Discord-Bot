@@ -226,27 +226,35 @@ client.on("interactionCreate", async i => {
 
       if(cmd==="punish"){
         if(!(await gate(i,"punishments")))return;
-        const {found,record:u,recipient}=await resolveTarget(i),type=i.options.getString("type"),reason=i.options.getString("reason"),change=i.options.getBoolean("change_rank"),rankId=i.options.getString("rank");
+        const discordUser=i.options.getUser("discord_user"),robloxUsername=i.options.getString("roblox_username");
+        if(Boolean(discordUser)===Boolean(robloxUsername))throw new Error("Select a Discord user to DM, or enter a Roblox username that is already linked to a Discord account.");
+        let found,record=null,recipient=null;
+        if(discordUser){recipient=discordUser;const linkedId=db.raw().discordLinks[discordUser.id];if(linkedId){record=db.allUsers().find(u=>u.robloxId===String(linkedId))||null;found={id:String(linkedId),username:record?.username||discordUser.username};}else found={id:null,username:discordUser.username};}
+        else{found=await roblox.lookupUser(robloxUsername);record=db.getUser(found.id,found.username);const linked=(record.discordIds||[]).find(id=>db.raw().discordLinks[id]===found.id);recipient=linked?await client.users.fetch(linked).catch(()=>null):null;}
+        if(!recipient)throw new Error("I could not find a Discord account to DM for that Roblox username. Select the person directly with the Discord user option, or have them link their Roblox account first.");
+        const type=i.options.getString("type"),reason=i.options.getString("reason"),change=i.options.getBoolean("change_rank"),rankId=i.options.getString("rank");
         let selected=null;
         if(change===true&&!["demotion","termination"].includes(type))return sendReply(i,{components:[embed("Rank change unavailable","The True/False rank option only applies to demotion and termination.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         if(["demotion","termination"].includes(type)&&change===null)return sendReply(i,{components:[embed("Confirm rank change","Choose **True** to assign a new Roblox rank, or **False** to record the punishment without changing their rank.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
-        if(["demotion","termination"].includes(type)&&change===true){
-          if(!rankId)return sendReply(i,{components:[embed("Rank required","You selected **True**. Choose the Roblox rank to assign.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
-          const roles=await roblox.getGroupRoles();selected=roles.find(r=>String(r.id)===rankId);if(!selected)throw new Error("That Roblox rank was not found. Select it again.");
-        } else if(rankId)return sendReply(i,{components:[embed("Rank option ignored","Choose **True** for change_rank before selecting a rank. False leaves their rank unchanged.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
-        if(!recipient)throw new Error("This member does not have a linked Discord account. They must use /link before a punishment can be issued, so the bot can DM them.");
-        const template=db.settings(i.guildId).punishmentMessages?.[type]||"A staff punishment has been recorded for your account.\nReason: {reason}";
-        const dm=embed("Lemonz Staff Notice",template.replaceAll("{username}",found.username).replaceAll("{type}",type).replaceAll("{reason}",reason).replaceAll("{rank}",selected?.name||"Unchanged"));
-        try { await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2}); }
-        catch { throw new Error("The punishment DM could not be delivered. No punishment or rank change was saved. Ask the member to allow DMs from this server, then try again."); }
-        if(selected){await roblox.assignRole(found.id,rankId);u.rankHistory.push({action:type,roleId:rankId,rankName:selected.name,by:i.user.id,at:new Date().toISOString()});}
-        const p={type,reason,by:i.user.id,at:new Date().toISOString(),rankChanged:Boolean(selected),newRankName:selected?.name||null};u.punishments.push(p);
-        if(type==="strike")u.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:p.at,expiresAt:Date.now()+14*86400000});
+        if(["demotion","termination"].includes(type)&&change===true){if(!found.id)return sendReply(i,{components:[embed("Roblox account required for rank change","This Discord user has not linked a Roblox account. You can still issue the notice by selecting **False** for the rank change.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});if(!rankId)return sendReply(i,{components:[embed("Rank required","You selected **True**. Choose the Roblox rank to assign.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});const roles=await roblox.getGroupRoles();selected=roles.find(r=>String(r.id)===rankId);if(!selected)throw new Error("That Roblox rank was not found. Select it again.");}
+        else if(rankId)return sendReply(i,{components:[embed("Rank option ignored","Choose **True** for change_rank before selecting a rank. False leaves their rank unchanged.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+        const issuedAt=new Date(),expiresAt=new Date(issuedAt.getTime()+14*86400000),issuedTimestamp=Math.floor(issuedAt.getTime()/1000),expiresTimestamp=Math.floor(expiresAt.getTime()/1000);
+        const discordEntries=db.raw().discordPunishments[recipient.id]||[];
+        const activeStrikes=record?(record.strikes||[]).filter(x=>!x.expiresAt||x.expiresAt>Date.now()).length:discordEntries.filter(x=>x.type==="strike"&&(!x.expiresAt||new Date(x.expiresAt).getTime()>Date.now())).length;
+        const strikeNumber=type==="strike"?Math.min(2,activeStrikes+1):null;
+        let notice=db.settings(i.guildId).punishmentMessages?.[type]||"A Lemonz staffing notice has been issued.\n\nReason: {reason}";
+        const replacements={"{user}":"<@"+recipient.id+">","{username}":found.username,"{reason}":reason,"{issuer}":i.user.username,"{rank}":selected?.name||"Unchanged","{strike_number}":String(strikeNumber||""),"{date}":issuedAt.toLocaleDateString("en-US"),"{expires}":expiresAt.toLocaleDateString("en-US"),"{appeal_link}":"https://forms.gle/NqVb2jDMGs6WWFoUA"};
+        for(const [key,value] of Object.entries(replacements))notice=notice.replaceAll(key,value);
+        const dm=embed(type==="warn"?"🍋 Reminder":type==="strike"?"🍋 Strike Notice":type==="demotion"?"🍋 Demotion Notice":"🍋 Termination Notice",notice);
+        try{await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2});}catch{throw new Error("The official notice could not be delivered by DM. No punishment or rank change was saved. Ask the user to enable DMs and try again.");}
+        if(selected){await roblox.assignRole(found.id,rankId);if(record)record.rankHistory.push({action:type,roleId:rankId,rankName:selected.name,by:i.user.id,at:issuedAt.toISOString()});}
+        const punishment={type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt.toISOString(),rankChanged:Boolean(selected),newRankName:selected?.name||null,discordUserId:recipient.id,username:found.username};
+        if(record){record.punishments.push(punishment);if(type==="strike")record.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:issuedAt.toISOString(),expiresAt:expiresAt.getTime()});}
+        else db.raw().discordPunishments[recipient.id]=[...discordEntries,punishment];
         await db.save();
-        const e=embed("Punishment Recorded","**"+clean(found.username)+"**\nType: **"+type+"**\nReason: "+clean(reason)+"\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **Delivered**\nBy: <@"+i.user.id+">");
+        const e=embed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>\nExpires: <t:"+expiresTimestamp+":F>\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **Delivered**\nIssued by: <@"+i.user.id+">");
         await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
-      }
-      if(cmd==="history"){
+      }      if(cmd==="history"){
         if(!(await gate(i,"punishments")))return;const {found,record:u}=await resolveTarget(i),entries=[...(u.punishments||[])];for(const strike of (u.strikes||[])){if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});}entries.sort((a,b)=>new Date(b.at)-new Date(a.at));const lines=entries.slice(0,20).map(x=>"• **"+clean(x.type||"Punishment")+"** — "+clean(x.reason||"No reason")+" · <t:"+Math.floor(new Date(x.at).getTime()/1000)+":d>");
         return sendReply(i,{components:[embed("📜 History — "+clean(found.username),lines.join("\n")||"No punishments recorded.")],flags:MessageFlags.IsComponentsV2});
       }
