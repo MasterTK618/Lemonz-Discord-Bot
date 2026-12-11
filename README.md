@@ -1,6 +1,6 @@
 # Lemonz Discord Bot
 
-Yellow-themed Roblox community management bot using Node.js and Discord.js v14.
+Yellow-themed Roblox community management bot using Node.js and Discord.js v14 with Discord Components V2 message layouts.
 
 ## Hosting
 
@@ -32,13 +32,13 @@ Do not commit real tokens or API keys.
 
 ## Initial commands
 
-- `/link username` and `/verify username`: Roblox bio verification.
+- `/link username`: run once to receive a Roblox bio code, then run it again to complete verification.
 - `/profile username`: Roblox-keyed profile.
 - `/leaderboard`: Weekly activity leaderboard.
 - `/activitycheck [username]` and `/activityadd username minutes sessions`.
 - `/promote`, `/demote`, `/setrank`: assign configured Roblox role IDs.
 - `/strike`, `/strikes`, `/punish`: record staff actions.
-- `/settings`: multi-role permissions, Roblox role configuration, and this server's audit channel.
+- `/settings`: guided settings panel for Server 1 role permissions, shared Roblox ranks, and each server's own audit log channel.
 
 ## Activity API
 
