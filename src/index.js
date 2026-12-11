@@ -260,6 +260,7 @@ client.on("interactionCreate", async i => {
     }
   } catch (err) {
     console.error("Interaction failed:", err);
+    if (i.isAutocomplete()) return i.respond([]).catch(() => {});
     const payload = { content: "Lemonz couldn't complete that request: " + err.message };
     if (i.deferred || i.replied) await i.editReply(payload).catch(() => {});
     else await i.reply({ ...payload, ephemeral: true }).catch(() => {});
