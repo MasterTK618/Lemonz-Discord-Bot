@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, ContainerBuilder, TextDisplayBuilder, MessageFlags,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
-  RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle,
+  RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType,
   PermissionFlagsBits
 } = require("discord.js");
 const db = require("./store");
@@ -58,7 +58,7 @@ const commands = [
     .addIntegerOption(o => o.setName("sessions").setDescription("Sessions to add").setMinValue(0).setRequired(true)),
   ...["promote", "demote", "setrank"].map(n => new SlashCommandBuilder().setName(n).setDescription("Assign a configured Roblox group role")
     .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
-    .addStringOption(o => o.setName("role").setDescription("Configured Roblox role ID").setRequired(true))),
+    .addStringOption(o => o.setName("role").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true))),
   new SlashCommandBuilder().setName("strike").setDescription("Record a strike against a Roblox member")
     .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(true)),
@@ -94,13 +94,12 @@ function panel() {
     { label: "Punishment commands", value: "punishments", description: "Strikes and formal punishments" },
     { label: "Settings access", value: "settings", description: "Choose who can open this panel" }
   );
-  const ranks = new ButtonBuilder().setCustomId("cfg_ranks").setLabel("Roblox ranks").setStyle(ButtonStyle.Secondary);
   const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Audit log channel").setStyle(ButtonStyle.Secondary);
   return {
     components: [
-      embed("Lemonz Settings", "## Settings home\n**Step 1:** Choose a command category from the menu.\n**Step 2:** Select the Discord roles from Server 1 that should have access.\n\nThe Server 1 owner and administrators always have access.\n\nUse the buttons below to configure Roblox group ranks or this server's audit log channel."),
+      embed("Lemonz Settings", "## Settings home\n**Step 1:** Choose a command category from the menu.\n**Step 2:** Select the Discord roles from Server 1 that should have access.\n\nThe Server 1 owner and administrators always have access.\n\nRoblox group ranks load automatically from the configured group. Use the button below to configure this server's audit log channel."),
       new ActionRowBuilder().addComponents(menu),
-      new ActionRowBuilder().addComponents(ranks, logs)
+      new ActionRowBuilder().addComponents(logs)
     ],
     flags: MessageFlags.IsComponentsV2
   };
@@ -109,6 +108,15 @@ function panel() {
 client.once("ready", () => console.log("Lemonz online as " + client.user.tag));
 client.on("interactionCreate", async i => {
   try {
+    if (i.isAutocomplete()) {
+      if (["promote", "demote", "setrank"].includes(i.commandName) && i.options.getFocused(true).name === "role") {
+        const roles = await roblox.getGroupRoles();
+        const query = String(i.options.getFocused()).toLowerCase();
+        return i.respond(roles.filter(r => (r.name + " " + r.rank).toLowerCase().includes(query)).slice(0, 25)
+          .map(r => ({ name: (r.name + " (rank " + r.rank + ")").slice(0, 100), value: String(r.id) })));
+      }
+      return i.respond([]);
+    }
     if (i.isChatInputCommand()) {
       const cmd = i.commandName;
       await i.deferReply({ ephemeral: !["leaderboard", "profile"].includes(cmd) });
@@ -176,12 +184,14 @@ client.on("interactionCreate", async i => {
       if (["promote", "demote", "setrank"].includes(cmd)) {
         if (!(await gate(i, "ranking"))) return;
         const found = await roblox.lookupUser(i.options.getString("username")), roleId = i.options.getString("role");
-        if (!db.settings(authorityGuildId).ranks.some(r => String(r.id) === roleId)) return sendReply(i, { content: "That role ID is not in Settings. Add it to the configured Roblox rank list first.", ephemeral: true });
+        const groupRoles = await roblox.getGroupRoles();
+        const selectedRole = groupRoles.find(r => String(r.id) === roleId);
+        if (!selectedRole) return sendReply(i, { content: "That rank could not be found in the configured Roblox group. Try selecting it again.", ephemeral: true });
         await roblox.assignRole(found.id, roleId);
         const u = db.getUser(found.id, found.username);
         u.rankHistory.push({ action: cmd, roleId, by: i.user.id, at: new Date().toISOString() });
         await db.save();
-        const e = embed("Group Rank Changed", "**" + found.username + "**\nAction: **" + cmd + "**\nNew Roblox role ID: " + roleId + "\nBy: <@" + i.user.id + ">");
+        const e = embed("Group Rank Changed", "**" + found.username + "**\nAction: **" + cmd + "**\nNew rank: **" + clean(selectedRole.name) + "** (rank " + selectedRole.rank + ")\nBy: <@" + i.user.id + ">");
         await log(i.guild, e);
         return sendReply(i, { components: [e], flags: MessageFlags.IsComponentsV2 });
       }
@@ -234,23 +244,6 @@ client.on("interactionCreate", async i => {
       db.settings(authorityGuildId).permissions[area] = i.values;
       await db.save();
       return sendReply(i, { components: [embed("Permissions saved", "Saved " + i.values.length + " allowed role(s) for **" + area + "**.")], flags: MessageFlags.IsComponentsV2 });
-    }
-    if (i.isButton() && i.customId === "cfg_ranks") {
-      const modal = new ModalBuilder().setCustomId("rank_modal").setTitle("Add Roblox group role");
-      modal.addComponents(
-        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("role_id").setLabel("Roblox Role ID").setStyle(TextInputStyle.Short).setRequired(true)),
-        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("role_name").setLabel("Display name").setStyle(TextInputStyle.Short).setRequired(true))
-      );
-      return i.showModal(modal);
-    }
-    if (i.isModalSubmit() && i.customId === "rank_modal") {
-      await i.deferReply({ ephemeral: true });
-      if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access required.", ephemeral: true });
-      const id = i.fields.getTextInputValue("role_id").trim(), name = i.fields.getTextInputValue("role_name").trim();
-      const ranks = db.settings(authorityGuildId).ranks, at = ranks.findIndex(r => String(r.id) === id);
-      if (at >= 0) ranks[at] = { id, name }; else ranks.push({ id, name });
-      await db.save();
-      return sendReply(i, { components: [embed("Roblox rank saved", "Saved **" + name + "** with role ID **" + id + "**.")], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
     }
     if (i.isButton() && i.customId === "cfg_logs") {
       await i.deferReply({ ephemeral: true });
