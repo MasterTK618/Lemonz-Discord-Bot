@@ -210,6 +210,7 @@ client.on("interactionCreate", async i => {
     }
 
     if (i.isStringSelectMenu() && i.customId === "cfg_area") {
+      if (i.guildId !== authorityGuildId) return i.reply({ content: "Permission roles must be configured from the main management server (Server 1).", ephemeral: true });
       if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
       const area = i.values[0], current = db.settings(authorityGuildId).permissions[area] || [];
       const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select roles from the main management server").setMinValues(0).setMaxValues(25);
