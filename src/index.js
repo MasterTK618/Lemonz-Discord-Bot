@@ -303,10 +303,10 @@ client.on("interactionCreate", async i => {
         u.punishments.push(p);
         await db.save();
         const dm = embed("Staff Punishment Notice",
-          "A staff punishment has been recorded for your account.\\n\\n**Roblox account:** " + clean(found.username) +
-          "\\n**Type:** " + type + "\\n**Reason:** " + clean(reason) +
-          (selectedRank ? "\\n**New group rank:** " + clean(selectedRank.name) + " (rank " + selectedRank.rank + ")" : "") +
-          "\\n\\nIf you have questions, contact management.");
+          "A staff punishment has been recorded for your account.\n\n**Roblox account:** " + clean(found.username) +
+          "\n**Type:** " + type + "\n**Reason:** " + clean(reason) +
+          (selectedRank ? "\n**New group rank:** " + clean(selectedRank.name) + " (rank " + selectedRank.rank + ")" : "") +
+          "\n\nIf you have questions, contact management.");
         const linkedDiscordIds = (u.discordIds || []).filter(id => db.raw().discordLinks[id] === found.id);
         let dmSent = false;
         for (const discordId of linkedDiscordIds) {
@@ -314,10 +314,10 @@ client.on("interactionCreate", async i => {
           if (recipient && await recipient.send({ components: [dm], flags: MessageFlags.IsComponentsV2 }).then(() => true).catch(() => false)) dmSent = true;
         }
         const e = embed("Punishment Recorded",
-          "**" + clean(found.username) + "**\\nType: **" + type + "**\\nReason: " + clean(reason) +
-          "\\nRank changed: **" + (selectedRank ? "True — " + clean(selectedRank.name) : "False") + "**" +
-          "\\nDiscord DM: **" + (dmSent ? "Sent" : "Not sent (no linked Discord account or DMs unavailable)") + "**" +
-          "\\nBy: <@" + i.user.id + ">");
+          "**" + clean(found.username) + "**\nType: **" + type + "**\nReason: " + clean(reason) +
+          "\nRank changed: **" + (selectedRank ? "True — " + clean(selectedRank.name) : "False") + "**" +
+          "\nDiscord DM: **" + (dmSent ? "Sent" : "Not sent (no linked Discord account or DMs unavailable)") + "**" +
+          "\nBy: <@" + i.user.id + ">");
         await log(i.guild, e);
         return sendReply(i, { components: [e], flags: MessageFlags.IsComponentsV2 });
       }
