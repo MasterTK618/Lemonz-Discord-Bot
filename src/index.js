@@ -36,7 +36,7 @@ const allowed = async (i, area) => {
 const sendReply = async (i, payload) => {
   if (payload?.content && !payload.components) {
     const content=payload.content, ephemeral=payload.ephemeral, flags=(payload.flags||0)|MessageFlags.IsComponentsV2;
-    payload={components:[embed("🍋 Lemonz",content)],flags,...(ephemeral?{ephemeral:true}:{})};
+    payload={components:[embed("Lemonz",content)],flags,...(ephemeral?{ephemeral:true}:{})};
   }
   if (i.deferred) return i.editReply(payload);
   if (i.replied) return i.followUp(payload);
@@ -87,17 +87,17 @@ async function register() {
 }
 
 function panel() {
-  const menu=new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("🔐 Choose command permissions").addOptions(
+  const menu=new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("Choose command permissions").addOptions(
     {label:"📊 Activity",value:"activity",description:"Who can use activity commands"},
     {label:"🏅 Ranking",value:"ranking",description:"Who can change Roblox ranks"},
     {label:"⚖️ Punishments",value:"punishments",description:"Who can issue punishments and view history"},
     {label:"⚙️ Settings access",value:"settings",description:"Who can open this panel"}
   );
-  const logs=new ButtonBuilder().setCustomId("cfg_logs").setLabel("🗂️ Log channels").setStyle(ButtonStyle.Secondary);
-  const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("⏱️ Activity targets").setStyle(ButtonStyle.Secondary);
-  const teams=new ButtonBuilder().setCustomId("cfg_teams").setLabel("👥 Staff teams").setStyle(ButtonStyle.Secondary);
-  const messages=new ButtonBuilder().setCustomId("cfg_messages").setLabel("✉️ Punishment messages").setStyle(ButtonStyle.Secondary);
-  const screen=embed("🍋 Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category.\n**🗂️ Log channels** — separate activity, ranking, and punishment logs for this server.\n**⏱️ Activity targets** — weekly minutes and shifts for this server.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
+  const logs=new ButtonBuilder().setCustomId("cfg_logs").setLabel("Log channels").setStyle(ButtonStyle.Secondary);
+  const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("Activity targets").setStyle(ButtonStyle.Secondary);
+  const teams=new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff teams").setStyle(ButtonStyle.Secondary);
+  const messages=new ButtonBuilder().setCustomId("cfg_messages").setLabel("Punishment messages").setStyle(ButtonStyle.Secondary);
+  const screen=embed("Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category.\n**🗂️ Log channels** — separate activity, ranking, and punishment logs for this server.\n**⏱️ Activity targets** — weekly minutes and shifts for this server.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(activity,teams));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(logs,messages));
@@ -360,7 +360,7 @@ client.on("interactionCreate", async i => {
     console.error("Interaction failed:", err);
     if (i.isAutocomplete()) return i.respond([]).catch(() => {});
     const payload = { content: "Lemonz couldn't complete that request: " + err.message };
-    if (i.deferred || i.replied) await i.editReply({components:[embed("❌ Request failed",err.message)],flags:MessageFlags.IsComponentsV2}).catch(() => {});
+    if (i.deferred || i.replied) await i.editReply({components:[embed("Request failed",err.message)],flags:MessageFlags.IsComponentsV2}).catch(() => {});
     else await i.reply({components:[embed("❌ Request failed",err.message)],flags:MessageFlags.IsComponentsV2,ephemeral:true}).catch(() => {});
   }
 });
