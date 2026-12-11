@@ -91,7 +91,7 @@ function panel() {
   );
   const ranks = new ButtonBuilder().setCustomId("cfg_ranks").setLabel("Configure Roblox ranks").setStyle(ButtonStyle.Secondary);
   const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Set audit log channel").setStyle(ButtonStyle.Secondary);
-  return { components: [embed("Lemonz Settings", "Choose a category to assign **multiple Discord roles**. You can also add Roblox role IDs and choose the audit log channel.")],
+  return { components: [embed("Lemonz Settings", "Choose a category to assign **multiple Discord roles**. You can also add Roblox role IDs and choose the audit log channel.")], flags: MessageFlags.IsComponentsV2,
     components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(ranks, logs)] };
 }
 
@@ -100,8 +100,8 @@ client.on("interactionCreate", async i => {
   try {
     if (i.isChatInputCommand()) {
       const cmd = i.commandName;
-      if (cmd === "help") return i.reply({ embeds: [embed("Lemonz Commands",
-        "**Linking**\n/link (run twice: request code, then verify)\n\n**Activity**\n/leaderboard, /activitycheck, /activityadd\n\n**Profiles**\n/profile\n\n**Ranking**\n/promote, /demote, /setrank\n\n**Punishments**\n/strike, /strikes, /punish\n\n**Settings**\n/settings")], ephemeral: true });
+      if (cmd === "help") return i.reply({ components: [embed("Lemonz Commands",
+        "**Linking**\n/link (run twice: request code, then verify)\n\n**Activity**\n/leaderboard, /activitycheck, /activityadd\n\n**Profiles**\n/profile\n\n**Ranking**\n/promote, /demote, /setrank\n\n**Punishments**\n/strike, /strikes, /punish\n\n**Settings**\n/settings")], flags: MessageFlags.IsComponentsV2, ephemeral: true });
 
       if (cmd === "link") {
         const found = await roblox.lookupUser(i.options.getString("username"));
@@ -128,18 +128,18 @@ client.on("interactionCreate", async i => {
         const record = u ? (tracked(u.id) || db.getUser(u.id, u.username)) : tracked(i.options.getString("username"));
         if (!record) return i.reply({ content: "No tracked Roblox record found. They can be added with /link or by the activity API.", ephemeral: true });
         const active = record.strikes.filter(s => s.expiresAt > Date.now()).length;
-        return i.reply({ embeds: [embed("Roblox Profile — " + clean(record.username),
+        return i.reply({ components: [embed("Roblox Profile — " + clean(record.username),
           "**Roblox ID:** " + record.robloxId +
           "\n**This week:** " + record.activityMinutes + " minutes · " + record.activitySessions + " sessions" +
           "\n**All time:** " + record.activityMinutesAllTime + " minutes · " + record.activitySessionsAllTime + " sessions" +
           "\n**Active strikes:** " + active + "\n**Punishments:** " + record.punishments.length +
-          "\n**Linked Discord accounts:** " + record.discordIds.length)] });
+          "\n**Linked Discord accounts:** " + record.discordIds.length)], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "leaderboard") {
         const list = db.allUsers().filter(u => u.activityMinutes || u.activitySessions)
           .sort((a,b) => b.activityMinutes - a.activityMinutes || b.activitySessions - a.activitySessions).slice(0, 10);
         const lines = list.length ? list.map((u,n) => (n+1) + ". **" + clean(u.username) + "** — " + u.activityMinutes + " min · " + u.activitySessions + " sessions") : ["No activity has been recorded yet."];
-        return i.reply({ embeds: [embed("Weekly Activity Leaderboard", lines.join("\n"))] });
+        return i.reply({ components: [embed("Weekly Activity Leaderboard", lines.join("\n"))], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "activitycheck") {
         if (!(await gate(i, "activity"))) return;
@@ -150,7 +150,7 @@ client.on("interactionCreate", async i => {
           const ok = u.activityMinutes >= req.minutes && u.activitySessions >= req.sessions;
           return (ok ? "✅ " : "❌ ") + "**" + clean(u.username) + "** — " + u.activityMinutes + "/" + req.minutes + " min, " + u.activitySessions + "/" + req.sessions + " sessions";
         });
-        return i.reply({ embeds: [embed("Weekly Activity Check", "Requirements: **" + req.minutes + " minutes** and **" + req.sessions + " sessions**\n\n" + lines.join("\n"))] });
+        return i.reply({ components: [embed("Weekly Activity Check", "Requirements: **" + req.minutes + " minutes** and **" + req.sessions + " sessions**\n\n" + lines.join("\n"))], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "activityadd") {
         if (!(await gate(i, "activity"))) return;
@@ -159,7 +159,7 @@ client.on("interactionCreate", async i => {
         u.activityMinutes += minutes; u.activitySessions += sessions;
         u.activityMinutesAllTime += minutes; u.activitySessionsAllTime += sessions;
         await db.save();
-        return i.reply({ embeds: [embed("Activity Updated", "Added **" + minutes + " minutes** and **" + sessions + " sessions** to " + found.username + ".")] });
+        return i.reply({ components: [embed("Activity Updated", "Added **" + minutes + " minutes** and **" + sessions + " sessions** to " + found.username + ".")], flags: MessageFlags.IsComponentsV2 });
       }
       if (["promote", "demote", "setrank"].includes(cmd)) {
         if (!(await gate(i, "ranking"))) return;
@@ -181,7 +181,7 @@ client.on("interactionCreate", async i => {
         u.strikes.push(s); await db.save();
         const e = embed("Strike Issued", "**" + found.username + "**\nReason: " + clean(reason) + "\nStrike ID: " + s.id + "\nExpires: <t:" + Math.floor(s.expiresAt/1000) + ":R>\nIssued by: <@" + i.user.id + ">");
         await log(i.guild, e);
-        return i.reply({ embeds: [e] });
+        return i.reply({ components: [e], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "strikes") {
         if (!(await gate(i, "punishments"))) return;
@@ -190,10 +190,10 @@ client.on("interactionCreate", async i => {
         if (!u) return i.reply({ content: "No record found for that Roblox user.", ephemeral: true });
         const active = u.strikes.filter(s => s.expiresAt > Date.now());
         const lines = active.map(s => "**" + s.id + "** — " + clean(s.reason) + " · <t:" + Math.floor(new Date(s.at).getTime()/1000) + ":d>");
-        return i.reply({ embeds: [embed("Strikes — " + clean(u.username), lines.join("\n") || "No active strikes.")] });
+        return i.reply({ components: [embed("Strikes — " + clean(u.username), lines.join("\n") || "No active strikes.")], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "punish") {
-        if (!gate(i, "punishments")) return;
+        if (!(await gate(i, "punishments"))) return;
         const found = await roblox.lookupUser(i.options.getString("username")), u = db.getUser(found.id, found.username);
         const p = { type: i.options.getString("type"), reason: i.options.getString("reason"), by: i.user.id, at: new Date().toISOString() };
         u.punishments.push(p); await db.save();
@@ -203,7 +203,7 @@ client.on("interactionCreate", async i => {
       }
       if (cmd === "settings") {
         if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
-        return i.reply({ ...panel(), ephemeral: true });
+        return i.reply({ ...panel(), flags: MessageFlags.IsComponentsV2, ephemeral: true });
       }
     }
 
@@ -222,7 +222,7 @@ client.on("interactionCreate", async i => {
       return i.update({ content: "Saved " + i.values.length + " authorized role(s) for " + area + ".", components: [] });
     }
     if (i.isButton() && i.customId === "cfg_ranks") {
-      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access required.", ephemeral: true });
       const modal = new ModalBuilder().setCustomId("rank_modal").setTitle("Add Roblox group role");
       modal.addComponents(
         new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("role_id").setLabel("Roblox Role ID").setStyle(TextInputStyle.Short).setRequired(true)),
