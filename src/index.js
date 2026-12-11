@@ -142,7 +142,7 @@ client.on("interactionCreate", async i => {
       }
       if(cmd==="profile"||cmd==="activity"){
         if(cmd==="activity"&&!(await gate(i,"activity")))return;
-        const {found,record:u}=await resolveTarget(i);let rank="Not in the configured group";try{const m=await roblox.membership(found.id);if(m?.role?.name)rank=m.role.name;else if(m?.role?.rank!==undefined)rank="Rank "+m.role.rank;}catch{}
+        const {found,record:u}=await resolveTarget(i);let rank="Not in the configured group";try{const m=await roblox.membership(found.id);if(m?.role?.name)rank=m.role.name;else if(m?.role?.rank!==undefined)rank="Rank "+m.role.rank;else{const ref=typeof m?.role==="string"?m.role:m?.role?.path;const roleId=ref?String(ref).split("/").pop():null;if(roleId){const roles=await roblox.getGroupRoles();rank=roles.find(r=>r.id===roleId)?.name||rank;}}}catch{}
         let team="Unassigned";const g=await client.guilds.fetch(authorityGuildId).catch(()=>null);if(g)for(const [key,ids]of Object.entries(db.settings(authorityGuildId).teams||{}))for(const id of u.discordIds||[]){const m=await g.members.fetch(id).catch(()=>null);if(m?.roles.cache.some(r=>ids.includes(r.id)))team=key[0].toUpperCase()+key.slice(1);}
         return sendReply(i,{components:[embed((cmd==="profile"?"👤 Profile — ":"📊 Activity — ")+clean(found.username),"**Team:** "+team+"\n**Rank:** "+clean(rank)+"\n**Shifts this week:** "+u.activitySessions+"\n**Minutes this week:** "+u.activityMinutes+"\n**Overall minutes:** "+u.activityMinutesAllTime)],flags:MessageFlags.IsComponentsV2});
       }
@@ -206,7 +206,7 @@ client.on("interactionCreate", async i => {
         const e=embed("⚖️ Punishment Recorded","**"+clean(found.username)+"**\nType: **"+type+"**\nReason: "+clean(reason)+"\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **"+(dmSent?"Sent":"Not sent — no linked Discord account or DMs unavailable")+"**\nBy: <@"+i.user.id+">");await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
       if(cmd==="history"){
-        if(!(await gate(i,"punishments")))return;const {found,record:u}=await resolveTarget(i),entries=[...(u.punishments||[]),...(u.strikes||[]).map(x=>({...x,type:"strike"}))].sort((a,b)=>new Date(b.at)-new Date(a.at)),lines=entries.slice(0,20).map(x=>"• **"+clean(x.type||"Punishment")+"** — "+clean(x.reason||"No reason")+" · <t:"+Math.floor(new Date(x.at).getTime()/1000)+":d>");
+        if(!(await gate(i,"punishments")))return;const {found,record:u}=await resolveTarget(i),entries=[...(u.punishments||[])];for(const strike of (u.strikes||[])){if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});}entries.sort((a,b)=>new Date(b.at)-new Date(a.at));const lines=entries.slice(0,20).map(x=>"• **"+clean(x.type||"Punishment")+"** — "+clean(x.reason||"No reason")+" · <t:"+Math.floor(new Date(x.at).getTime()/1000)+":d>");
         return sendReply(i,{components:[embed("📜 History — "+clean(found.username),lines.join("\n")||"No punishments recorded.")],flags:MessageFlags.IsComponentsV2});
       }
       if (cmd === "settings") {
