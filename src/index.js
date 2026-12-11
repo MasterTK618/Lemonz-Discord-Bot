@@ -82,19 +82,21 @@ async function register() {
 }
 
 function panel() {
-  const menu = new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("1. Choose a command category").addOptions(
-    { label: "Activity commands", value: "activity", description: "Activity checks and manual activity updates" },
-    { label: "Ranking commands", value: "ranking", description: "Promote, demote, and set Roblox ranks" },
-    { label: "Punishment commands", value: "punishments", description: "Strikes and formal punishments" },
-    { label: "Settings access", value: "settings", description: "Choose who can open this panel" }
+  const menu=new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("🔐 Choose command permissions").addOptions(
+    {label:"📊 Activity",value:"activity",description:"Who can use activity commands"},
+    {label:"🏅 Ranking",value:"ranking",description:"Who can change Roblox ranks"},
+    {label:"⚖️ Punishments",value:"punishments",description:"Who can issue punishments and view history"},
+    {label:"⚙️ Settings access",value:"settings",description:"Who can open this panel"}
   );
-  const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Audit log channel").setStyle(ButtonStyle.Secondary);
-  const activity = new ButtonBuilder().setCustomId("cfg_activity").setLabel("Activity requirements").setStyle(ButtonStyle.Secondary);
-  const teams = new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff team roles").setStyle(ButtonStyle.Secondary);
-  const screen = embed("Lemonz Settings", "## Settings home\n**Permissions:** Choose a command category and select the Server 1 roles that may use it.\n**Activity requirements:** Set the weekly minutes and session targets for this server.\n**Staff team roles:** Assign Server 1 Discord roles to Management, Coordinators, and Executives for /activityreport.\n\nThe Server 1 owner and administrators always have settings access. Roblox group ranks load automatically.")
-    .addActionRowComponents(new ActionRowBuilder().addComponents(menu))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(activity, teams, logs));
-  return { components: [screen], flags: MessageFlags.IsComponentsV2 };
+  const logs=new ButtonBuilder().setCustomId("cfg_logs").setLabel("🗂️ Log channels").setStyle(ButtonStyle.Secondary);
+  const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("⏱️ Activity targets").setStyle(ButtonStyle.Secondary);
+  const teams=new ButtonBuilder().setCustomId("cfg_teams").setLabel("👥 Staff teams").setStyle(ButtonStyle.Secondary);
+  const messages=new ButtonBuilder().setCustomId("cfg_messages").setLabel("✉️ Punishment messages").setStyle(ButtonStyle.Secondary);
+  const screen=embed("🍋 Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category.\n**🗂️ Log channels** — separate activity, ranking, and punishment logs for this server.\n**⏱️ Activity targets** — weekly minutes and shifts for this server.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
+  screen.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
+  screen.addActionRowComponents(new ActionRowBuilder().addComponents(activity,teams));
+  screen.addActionRowComponents(new ActionRowBuilder().addComponents(logs,messages));
+  return {components:[screen],flags:MessageFlags.IsComponentsV2};
 }
 
 client.once("ready", () => console.log("Lemonz online as " + client.user.tag));
@@ -270,19 +272,27 @@ client.on("interactionCreate", async i => {
       await db.save();
       return sendReply(i, { components: [embed("Team roles saved", "Saved **" + i.values.length + "** role(s) for **" + team + "**. /activityreport will use these roles.")], flags: MessageFlags.IsComponentsV2 });
     }
-    if (i.isButton() && i.customId === "cfg_logs") {
-      await i.deferReply({ ephemeral: true });
-      if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
-      const selector = new ChannelSelectMenuBuilder().setCustomId("cfg_log_channel").setPlaceholder("Choose this server's audit log channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
-      return sendReply(i, { components: [embed("Choose audit log channel", "Select a text channel in **this server**. Each server has its own log destination.").addActionRowComponents(new ActionRowBuilder().addComponents(selector))], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+    if(i.isButton()&&i.customId==="cfg_logs"){
+      await i.deferReply({ephemeral:true});
+      if(!(await allowed(i,"settings")))return sendReply(i,{components:[embed("🔒 Settings access required","Your Server 1 role does not have settings access.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      const menu=new StringSelectMenuBuilder().setCustomId("cfg_log_category").setPlaceholder("Choose a log category").addOptions({label:"📊 Activity logs",value:"activity"},{label:"🏅 Ranking logs",value:"ranking"},{label:"⚖️ Punishment logs",value:"punishments"});
+      return sendReply(i,{components:[embed("🗂️ Log channels","Choose which category to configure. Each category has its own channel in this server.").addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2});
     }
-    if (i.isChannelSelectMenu() && i.customId === "cfg_log_channel") {
-      await i.deferReply({ ephemeral: true });
-      if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
-      db.settings(i.guildId).logChannelId = i.values[0];
-      await db.save();
-      return sendReply(i, { components: [embed("Audit channel saved", "This server log destination has been updated.")], flags: MessageFlags.IsComponentsV2 });
+    if(i.isStringSelectMenu()&&i.customId==="cfg_log_category"){
+      await i.deferReply({ephemeral:true});
+      if(!(await allowed(i,"settings")))return sendReply(i,{components:[embed("🔒 Settings access required","You cannot edit log channels.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      const category=i.values[0],selector=new ChannelSelectMenuBuilder().setCustomId("cfg_log_channel:"+category).setPlaceholder("Select this server's "+category+" channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
+      return sendReply(i,{components:[embed("📍 Choose "+category+" channel","Select a text channel in this server.").addActionRowComponents(new ActionRowBuilder().addComponents(selector))],flags:MessageFlags.IsComponentsV2});
     }
+    if(i.isChannelSelectMenu()&&i.customId.startsWith("cfg_log_channel:")){
+      await i.deferReply({ephemeral:true});
+      if(!(await allowed(i,"settings")))return sendReply(i,{components:[embed("🔒 Settings access required","You cannot edit log channels.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      const category=i.customId.split(":")[1];
+      if(!["activity","ranking","punishments"].includes(category))return sendReply(i,{components:[embed("⚠️ Invalid category","Choose a valid log category.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      const cfg=db.settings(i.guildId);cfg.logChannels[category]=i.values[0];await db.save();
+      return sendReply(i,{components:[embed("✅ Log channel saved","The "+category+" log channel has been updated for this server.")],flags:MessageFlags.IsComponentsV2});
+    }
+
   } catch (err) {
     console.error("Interaction failed:", err);
     if (i.isAutocomplete()) return i.respond([]).catch(() => {});
