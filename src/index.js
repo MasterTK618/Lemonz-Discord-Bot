@@ -83,16 +83,22 @@ async function register() {
 }
 
 function panel() {
-  const menu = new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("Choose permission category").addOptions(
-    { label: "Activity commands", value: "activity" },
-    { label: "Ranking commands", value: "ranking" },
-    { label: "Punishment commands", value: "punishments" },
-    { label: "Settings access", value: "settings" }
+  const menu = new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("1. Choose a command category").addOptions(
+    { label: "Activity commands", value: "activity", description: "Activity checks and manual activity updates" },
+    { label: "Ranking commands", value: "ranking", description: "Promote, demote, and set Roblox ranks" },
+    { label: "Punishment commands", value: "punishments", description: "Strikes and formal punishments" },
+    { label: "Settings access", value: "settings", description: "Choose who can open this panel" }
   );
-  const ranks = new ButtonBuilder().setCustomId("cfg_ranks").setLabel("Configure Roblox ranks").setStyle(ButtonStyle.Secondary);
-  const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Set audit log channel").setStyle(ButtonStyle.Secondary);
-  return { components: [embed("Lemonz Settings", "Choose a category to assign **multiple Discord roles**. You can also add Roblox role IDs and choose the audit log channel.")], flags: MessageFlags.IsComponentsV2,
-    components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(ranks, logs)] };
+  const ranks = new ButtonBuilder().setCustomId("cfg_ranks").setLabel("Roblox ranks").setStyle(ButtonStyle.Secondary);
+  const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Audit log channel").setStyle(ButtonStyle.Secondary);
+  return {
+    components: [
+      embed("Lemonz Settings", "## Settings home\n**Step 1:** Choose a command category from the menu.\n**Step 2:** Select the Discord roles from Server 1 that should have access.\n\nThe Server 1 owner and administrators always have access.\n\nUse the buttons below to configure Roblox group ranks or this server's audit log channel."),
+      new ActionRowBuilder().addComponents(menu),
+      new ActionRowBuilder().addComponents(ranks, logs)
+    ],
+    flags: MessageFlags.IsComponentsV2
+  };
 }
 
 client.once("ready", () => console.log("Lemonz online as " + client.user.tag));
@@ -199,7 +205,7 @@ client.on("interactionCreate", async i => {
         u.punishments.push(p); await db.save();
         const e = embed("Punishment Recorded", "**" + found.username + "**\nType: **" + p.type + "**\nReason: " + clean(p.reason) + "\nBy: <@" + i.user.id + ">");
         await log(i.guild, e);
-        return i.reply({ embeds: [e] });
+        return i.reply({ components: [e], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "settings") {
         if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
@@ -231,7 +237,7 @@ client.on("interactionCreate", async i => {
       return i.showModal(modal);
     }
     if (i.isModalSubmit() && i.customId === "rank_modal") {
-      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access required.", ephemeral: true });
       const id = i.fields.getTextInputValue("role_id").trim(), name = i.fields.getTextInputValue("role_name").trim();
       const ranks = db.settings(authorityGuildId).ranks, at = ranks.findIndex(r => String(r.id) === id);
       if (at >= 0) ranks[at] = { id, name }; else ranks.push({ id, name });
