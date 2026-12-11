@@ -59,4 +59,4 @@ function getUser(id, username) {
   }
   return u;
 }
-module.exports = { load, save, getUser, allUsers: () => Object.values(db.users), settings, raw: () => db };
+module.exports = { load, save, getUser, allUsers: () => Object.values(db.users).map(u => { if (u.weekKey !== weekKey()) { u.weekKey = weekKey(); u.activityMinutes = 0; u.activitySessions = 0; } return u; }), settings, raw: () => db };
