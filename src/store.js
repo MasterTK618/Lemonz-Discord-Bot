@@ -9,7 +9,8 @@ const weekKey = () => {
 const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, settings: {
   theme: "yellow", requirements: { minutes: 90, sessions: 1 },
   permissions: { activity: [], ranking: [], punishments: [], settings: [] },
-  ranks: [], logChannelId: null,
+  ranks: [], logChannels: { activity: null, ranking: null, punishments: null },
+  punishmentMessages: { warn: "A staff warning has been recorded.\nReason: {reason}", strike: "A staff strike has been recorded.\nReason: {reason}", demotion: "A staff demotion has been recorded.\nReason: {reason}", termination: "Your staff role has been terminated.\nReason: {reason}" },
   teams: { management: [], coordinators: [], executives: [] }
 }, guildSettings: {}});
 let db = defaults();
@@ -30,6 +31,8 @@ function settings(guildId) {
   current.requirements = { ...base.requirements, ...(current.requirements || {}) };
   current.permissions = { ...base.permissions, ...(current.permissions || {}) };
   current.teams = { ...base.teams, ...(current.teams || {}) };
+  current.logChannels = { ...base.logChannels, ...(current.logChannels || {}) };
+  current.punishmentMessages = { ...base.punishmentMessages, ...(current.punishmentMessages || {}) };
   return current;
 }
 function save() {
