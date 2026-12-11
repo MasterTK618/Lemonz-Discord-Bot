@@ -1,0 +1,275 @@
+require("dotenv").config();
+const http = require("node:http");
+const crypto = require("node:crypto");
+const {
+  Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, EmbedBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
+  RoleSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
+  PermissionFlagsBits
+} = require("discord.js");
+const db = require("./store");
+const roblox = require("./roblox");
+const YELLOW = 0xF5C542;
+const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+
+const embed = (title, description) => new EmbedBuilder().setColor(YELLOW).setTitle(title).setDescription(description).setFooter({ text: "Lemonz Management" }).setTimestamp();
+const clean = s => String(s || "").replace(/[<>@]/g, "");
+const tracked = q => db.allUsers().find(u => u.robloxId === String(q).toLowerCase() || u.username.toLowerCase() === String(q).toLowerCase());
+const allowed = (i, area) => {
+  const roles = db.settings().permissions[area] || [];
+  if (!roles.length) return i.guild?.ownerId === i.user.id || i.memberPermissions?.has(PermissionFlagsBits.Administrator);
+  return i.guild?.ownerId === i.user.id || i.member?.roles?.cache?.some(r => roles.includes(r.id));
+};
+const gate = (i, area) => {
+  if (allowed(i, area)) return true;
+  i.reply({ content: "You do not have permission to use this section.", ephemeral: true });
+  return false;
+};
+const log = async (guild, e) => {
+  const id = db.settings().logChannelId;
+  if (!id) return;
+  const ch = await guild?.channels.fetch(id).catch(() => null);
+  if (ch?.isTextBased()) ch.send({ embeds: [e] }).catch(() => {});
+};
+const target = (name, description) => new SlashCommandBuilder().setName(name).setDescription(description)
+  .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true));
+const commands = [
+  target("link", "Start linking your Roblox account"),
+  target("verify", "Verify the code in your Roblox profile bio"),
+  target("profile", "View a Roblox member profile"),
+  new SlashCommandBuilder().setName("leaderboard").setDescription("View the weekly activity leaderboard"),
+  new SlashCommandBuilder().setName("activitycheck").setDescription("Check weekly activity requirements")
+    .addStringOption(o => o.setName("username").setDescription("Roblox username (optional)").setRequired(false)),
+  new SlashCommandBuilder().setName("activityadd").setDescription("Add activity to a Roblox member")
+    .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
+    .addIntegerOption(o => o.setName("minutes").setDescription("Minutes to add").setMinValue(0).setRequired(true))
+    .addIntegerOption(o => o.setName("sessions").setDescription("Sessions to add").setMinValue(0).setRequired(true)),
+  ...["promote", "demote", "setrank"].map(n => new SlashCommandBuilder().setName(n).setDescription("Assign a configured Roblox group role")
+    .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
+    .addStringOption(o => o.setName("role").setDescription("Configured Roblox role ID").setRequired(true))),
+  new SlashCommandBuilder().setName("strike").setDescription("Record a strike against a Roblox member")
+    .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
+    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(true)),
+  target("strikes", "View a Roblox member's strikes"),
+  new SlashCommandBuilder().setName("punish").setDescription("Record a formal staff punishment")
+    .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
+    .addStringOption(o => o.setName("type").setDescription("Punishment type").setRequired(true)
+      .addChoices({ name: "Warning", value: "Warning" }, { name: "Suspension", value: "Suspension" }, { name: "Termination", value: "Termination" }))
+    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(true)),
+  new SlashCommandBuilder().setName("settings").setDescription("Open the Lemonz settings panel"),
+  new SlashCommandBuilder().setName("help").setDescription("Show Lemonz commands")
+].map(c => c.toJSON());
+
+async function register() {
+  if (!process.env.DISCORD_TOKEN || !process.env.DISCORD_CLIENT_ID) throw new Error("Missing DISCORD_TOKEN or DISCORD_CLIENT_ID.");
+  const rest = new REST({ version: "10" }).setToken(process.env.DISCORD_TOKEN);
+  const route = process.env.DISCORD_GUILD_ID
+    ? Routes.applicationGuildCommands(process.env.DISCORD_CLIENT_ID, process.env.DISCORD_GUILD_ID)
+    : Routes.applicationCommands(process.env.DISCORD_CLIENT_ID);
+  await rest.put(route, { body: commands });
+}
+
+function panel() {
+  const menu = new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("Choose permission category").addOptions(
+    { label: "Activity commands", value: "activity" },
+    { label: "Ranking commands", value: "ranking" },
+    { label: "Punishment commands", value: "punishments" },
+    { label: "Settings access", value: "settings" }
+  );
+  const ranks = new ButtonBuilder().setCustomId("cfg_ranks").setLabel("Configure Roblox ranks").setStyle(ButtonStyle.Secondary);
+  const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Set audit log channel").setStyle(ButtonStyle.Secondary);
+  return { embeds: [embed("Lemonz Settings", "Choose a category to assign **multiple Discord roles**. You can also add Roblox role IDs and choose the audit log channel.")],
+    components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(ranks, logs)] };
+}
+
+client.once("ready", () => console.log("Lemonz online as " + client.user.tag));
+client.on("interactionCreate", async i => {
+  try {
+    if (i.isChatInputCommand()) {
+      const cmd = i.commandName;
+      if (cmd === "help") return i.reply({ embeds: [embed("Lemonz Commands",
+        "**Linking**\n/link, /verify\n\n**Activity**\n/leaderboard, /activitycheck, /activityadd\n\n**Profiles**\n/profile\n\n**Ranking**\n/promote, /demote, /setrank\n\n**Punishments**\n/strike, /strikes, /punish\n\n**Settings**\n/settings")], ephemeral: true });
+
+      if (cmd === "link") {
+        const u = await roblox.lookupUser(i.options.getString("username"));
+        const code = "LEMONZ-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+        db.getUser(u.id, u.username);
+        db.raw().pendingLinks[i.user.id] = { robloxId: u.id, username: u.username, code, createdAt: Date.now() };
+        await db.save();
+        return i.reply({ embeds: [embed("Roblox Verification", "Add this code to your Roblox profile About/Description, then run /verify with the same username:\n\n**" + code + "**\n\nYour records are stored by Roblox user ID, not Discord ID.")], ephemeral: true });
+      }
+      if (cmd === "verify") {
+        const p = db.raw().pendingLinks[i.user.id];
+        if (!p) return i.reply({ content: "Start with /link first.", ephemeral: true });
+        const input = i.options.getString("username").toLowerCase();
+        if (input !== p.username.toLowerCase() && input !== p.robloxId) return i.reply({ content: "That username does not match your pending link.", ephemeral: true });
+        if (!await roblox.verifyBio(p.robloxId, p.code)) return i.reply({ content: "The verification code is not visible in " + p.username + "'s Roblox profile description yet.", ephemeral: true });
+        const u = db.getUser(p.robloxId, p.username);
+        if (!u.discordIds.includes(i.user.id)) u.discordIds.push(i.user.id);
+        db.raw().discordLinks[i.user.id] = p.robloxId;
+        delete db.raw().pendingLinks[i.user.id];
+        await db.save();
+        return i.reply({ embeds: [embed("Account Linked", "Discord is linked to Roblox **" + p.username + "**. Activity, strikes, and rank history remain attached to Roblox ID " + p.robloxId + ".")], ephemeral: true });
+      }
+      if (cmd === "profile") {
+        const u = await roblox.lookupUser(i.options.getString("username")).catch(() => null);
+        const record = u ? (tracked(u.id) || db.getUser(u.id, u.username)) : tracked(i.options.getString("username"));
+        if (!record) return i.reply({ content: "No tracked Roblox record found. They can be added with /link or by the activity API.", ephemeral: true });
+        const active = record.strikes.filter(s => s.expiresAt > Date.now()).length;
+        return i.reply({ embeds: [embed("Roblox Profile — " + clean(record.username),
+          "**Roblox ID:** " + record.robloxId +
+          "\n**This week:** " + record.activityMinutes + " minutes · " + record.activitySessions + " sessions" +
+          "\n**All time:** " + record.activityMinutesAllTime + " minutes · " + record.activitySessionsAllTime + " sessions" +
+          "\n**Active strikes:** " + active + "\n**Punishments:** " + record.punishments.length +
+          "\n**Linked Discord accounts:** " + record.discordIds.length)] });
+      }
+      if (cmd === "leaderboard") {
+        const list = db.allUsers().filter(u => u.activityMinutes || u.activitySessions)
+          .sort((a,b) => b.activityMinutes - a.activityMinutes || b.activitySessions - a.activitySessions).slice(0, 10);
+        const lines = list.length ? list.map((u,n) => (n+1) + ". **" + clean(u.username) + "** — " + u.activityMinutes + " min · " + u.activitySessions + " sessions") : ["No activity has been recorded yet."];
+        return i.reply({ embeds: [embed("Weekly Activity Leaderboard", lines.join("\n"))] });
+      }
+      if (cmd === "activitycheck") {
+        if (!gate(i, "activity")) return;
+        const req = db.settings().requirements, name = i.options.getString("username");
+        const list = name ? [tracked(name)].filter(Boolean) : db.allUsers();
+        if (!list.length) return i.reply({ content: "No tracked Roblox users found.", ephemeral: true });
+        const lines = list.slice(0, 20).map(u => {
+          const ok = u.activityMinutes >= req.minutes && u.activitySessions >= req.sessions;
+          return (ok ? "✅ " : "❌ ") + "**" + clean(u.username) + "** — " + u.activityMinutes + "/" + req.minutes + " min, " + u.activitySessions + "/" + req.sessions + " sessions";
+        });
+        return i.reply({ embeds: [embed("Weekly Activity Check", "Requirements: **" + req.minutes + " minutes** and **" + req.sessions + " sessions**\n\n" + lines.join("\n"))] });
+      }
+      if (cmd === "activityadd") {
+        if (!gate(i, "activity")) return;
+        const found = await roblox.lookupUser(i.options.getString("username"));
+        const u = db.getUser(found.id, found.username), minutes = i.options.getInteger("minutes"), sessions = i.options.getInteger("sessions");
+        u.activityMinutes += minutes; u.activitySessions += sessions;
+        u.activityMinutesAllTime += minutes; u.activitySessionsAllTime += sessions;
+        await db.save();
+        return i.reply({ embeds: [embed("Activity Updated", "Added **" + minutes + " minutes** and **" + sessions + " sessions** to " + found.username + ".")] });
+      }
+      if (["promote", "demote", "setrank"].includes(cmd)) {
+        if (!gate(i, "ranking")) return;
+        const found = await roblox.lookupUser(i.options.getString("username")), roleId = i.options.getString("role");
+        if (!db.settings().ranks.some(r => String(r.id) === roleId)) return i.reply({ content: "That role ID is not in Settings. Add it to the configured Roblox rank list first.", ephemeral: true });
+        await roblox.assignRole(found.id, roleId);
+        const u = db.getUser(found.id, found.username);
+        u.rankHistory.push({ action: cmd, roleId, by: i.user.id, at: new Date().toISOString() });
+        await db.save();
+        const e = embed("Group Rank Changed", "**" + found.username + "**\nAction: **" + cmd + "**\nNew Roblox role ID: " + roleId + "\nBy: <@" + i.user.id + ">");
+        await log(i.guild, e);
+        return i.reply({ embeds: [e] });
+      }
+      if (cmd === "strike") {
+        if (!gate(i, "punishments")) return;
+        const found = await roblox.lookupUser(i.options.getString("username")), u = db.getUser(found.id, found.username);
+        const reason = i.options.getString("reason");
+        const s = { id: crypto.randomBytes(3).toString("hex").toUpperCase(), reason, by: i.user.id, at: new Date().toISOString(), expiresAt: Date.now() + 14*86400000 };
+        u.strikes.push(s); await db.save();
+        const e = embed("Strike Issued", "**" + found.username + "**\nReason: " + clean(reason) + "\nStrike ID: " + s.id + "\nExpires: <t:" + Math.floor(s.expiresAt/1000) + ":R>\nIssued by: <@" + i.user.id + ">");
+        await log(i.guild, e);
+        return i.reply({ embeds: [e] });
+      }
+      if (cmd === "strikes") {
+        if (!gate(i, "punishments")) return;
+        const found = await roblox.lookupUser(i.options.getString("username")).catch(() => null);
+        const u = found ? tracked(found.id) : tracked(i.options.getString("username"));
+        if (!u) return i.reply({ content: "No record found for that Roblox user.", ephemeral: true });
+        const active = u.strikes.filter(s => s.expiresAt > Date.now());
+        const lines = active.map(s => "**" + s.id + "** — " + clean(s.reason) + " · <t:" + Math.floor(new Date(s.at).getTime()/1000) + ":d>");
+        return i.reply({ embeds: [embed("Strikes — " + clean(u.username), lines.join("\n") || "No active strikes.")] });
+      }
+      if (cmd === "punish") {
+        if (!gate(i, "punishments")) return;
+        const found = await roblox.lookupUser(i.options.getString("username")), u = db.getUser(found.id, found.username);
+        const p = { type: i.options.getString("type"), reason: i.options.getString("reason"), by: i.user.id, at: new Date().toISOString() };
+        u.punishments.push(p); await db.save();
+        const e = embed("Punishment Recorded", "**" + found.username + "**\nType: **" + p.type + "**\nReason: " + clean(p.reason) + "\nBy: <@" + i.user.id + ">");
+        await log(i.guild, e);
+        return i.reply({ embeds: [e] });
+      }
+      if (cmd === "settings") {
+        if (!gate(i, "settings")) return;
+        return i.reply({ ...panel(), ephemeral: true });
+      }
+    }
+
+    if (i.isStringSelectMenu() && i.customId === "cfg_area") {
+      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      const area = i.values[0], current = db.settings().permissions[area] || [];
+      const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select every role allowed").setMinValues(0).setMaxValues(25);
+      if (current.length) selector.setDefaultRoles(current);
+      return i.reply({ content: "**" + area + "** — choose multiple roles. An empty selection means owner/administrator only.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
+    }
+    if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_roles:")) {
+      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      const area = i.customId.split(":")[1];
+      db.settings().permissions[area] = i.values;
+      await db.save();
+      return i.update({ content: "Saved " + i.values.length + " authorized role(s) for " + area + ".", components: [] });
+    }
+    if (i.isButton() && i.customId === "cfg_ranks") {
+      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      const modal = new ModalBuilder().setCustomId("rank_modal").setTitle("Add Roblox group role");
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("role_id").setLabel("Roblox Role ID").setStyle(TextInputStyle.Short).setRequired(true)),
+        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("role_name").setLabel("Display name").setStyle(TextInputStyle.Short).setRequired(true))
+      );
+      return i.showModal(modal);
+    }
+    if (i.isModalSubmit() && i.customId === "rank_modal") {
+      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      const id = i.fields.getTextInputValue("role_id").trim(), name = i.fields.getTextInputValue("role_name").trim();
+      const ranks = db.settings().ranks, at = ranks.findIndex(r => String(r.id) === id);
+      if (at >= 0) ranks[at] = { id, name }; else ranks.push({ id, name });
+      await db.save();
+      return i.reply({ content: "Saved Roblox role **" + name + "** (" + id + ").", ephemeral: true });
+    }
+    if (i.isButton() && i.customId === "cfg_logs") {
+      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      const modal = new ModalBuilder().setCustomId("log_modal").setTitle("Audit log channel");
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("channel_id").setLabel("Discord channel ID (blank disables)").setStyle(TextInputStyle.Short).setRequired(false)));
+      return i.showModal(modal);
+    }
+    if (i.isModalSubmit() && i.customId === "log_modal") {
+      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      db.settings().logChannelId = i.fields.getTextInputValue("channel_id").trim() || null;
+      await db.save();
+      return i.reply({ content: "Audit log channel saved.", ephemeral: true });
+    }
+  } catch (err) {
+    console.error(err);
+    const payload = { content: "Error: " + err.message, ephemeral: true };
+    if (i.replied || i.deferred) await i.followUp(payload).catch(() => {});
+    else await i.reply(payload).catch(() => {});
+  }
+});
+
+function startActivityApi() {
+  const server = http.createServer(async (req, res) => {
+    if (req.method !== "POST" || req.url !== "/activity") { res.writeHead(404); return res.end("Not found"); }
+    if (!process.env.ACTIVITY_API_SECRET || req.headers.authorization !== "Bearer " + process.env.ACTIVITY_API_SECRET) { res.writeHead(401); return res.end("Unauthorized"); }
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    try {
+      const p = JSON.parse(raw);
+      if (!p.robloxUserId || !p.username) throw new Error("robloxUserId and username are required");
+      const u = db.getUser(p.robloxUserId, p.username);
+      const minutes = Math.max(0, Math.floor(Number(p.minutes) || 0)), sessions = Math.max(0, Math.floor(Number(p.sessions) || 0));
+      u.activityMinutes += minutes; u.activitySessions += sessions;
+      u.activityMinutesAllTime += minutes; u.activitySessionsAllTime += sessions;
+      await db.save();
+      res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, robloxUserId: u.robloxId }));
+    } catch (e) { res.writeHead(400, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: e.message })); }
+  });
+  server.listen(Number(process.env.PORT || 3000), "0.0.0.0", () => console.log("Activity API listening"));
+}
+
+async function main() {
+  db.load();
+  await register();
+  startActivityApi();
+  await client.login(process.env.DISCORD_TOKEN);
+}
+main().catch(e => { console.error(e); process.exit(1); });
