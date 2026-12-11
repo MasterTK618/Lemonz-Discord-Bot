@@ -199,7 +199,6 @@ client.on("interactionCreate", async i => {
       if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
       const area = i.values[0], current = db.settings().permissions[area] || [];
       const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select every role allowed").setMinValues(0).setMaxValues(25);
-      if (current.length) selector.setDefaultRoles(current);
       return i.reply({ content: "**" + area + "** — choose multiple roles. An empty selection means owner/administrator only.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
     }
     if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_roles:")) {
