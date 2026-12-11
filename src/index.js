@@ -67,11 +67,13 @@ const commands = [
     .addStringOption(o => o.setName("roblox_username").setDescription("Or enter their Roblox username").setRequired(false))
     .addStringOption(o => o.setName("reason").setDescription("Reason for the strike").setRequired(true)),
   target("strikes", "View a Roblox member's strikes"),
-  new SlashCommandBuilder().setName("punish").setDescription("Record a formal staff punishment")
+  new SlashCommandBuilder().setName("punish").setDescription("Record a staff punishment")
     .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
     .addStringOption(o => o.setName("type").setDescription("Punishment type").setRequired(true)
-      .addChoices({ name: "Warning", value: "Warning" }, { name: "Suspension", value: "Suspension" }, { name: "Termination", value: "Termination" }))
-    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(true)),
+      .addChoices({ name: "Warning", value: "Warning" }, { name: "Strike", value: "Strike" }, { name: "Demotion", value: "Demotion" }, { name: "Termination", value: "Termination" }))
+    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(true))
+    .addBooleanOption(o => o.setName("change_rank").setDescription("For demotion/termination: also change their Roblox group rank?").setRequired(false))
+    .addStringOption(o => o.setName("rank").setDescription("New Roblox rank (required when change_rank is true)").setAutocomplete(true).setRequired(false)),
   new SlashCommandBuilder().setName("settings").setDescription("Open the Lemonz settings panel"),
   new SlashCommandBuilder().setName("help").setDescription("Show Lemonz commands")
 ].map(c => c.toJSON());
@@ -111,7 +113,8 @@ client.once("ready", () => console.log("Lemonz online as " + client.user.tag));
 client.on("interactionCreate", async i => {
   try {
     if (i.isAutocomplete()) {
-      if (["promote", "demote", "setrank"].includes(i.commandName) && i.options.getFocused(true).name === "role") {
+      if ((["promote", "demote", "setrank"].includes(i.commandName) && i.options.getFocused(true).name === "role") ||
+          (i.commandName === "punish" && i.options.getFocused(true).name === "rank")) {
         const roles = await roblox.getGroupRoles();
         const query = String(i.options.getFocused()).toLowerCase();
         return i.respond(roles.filter(r => (r.name + " " + r.rank).toLowerCase().includes(query)).slice(0, 25)
@@ -276,10 +279,45 @@ client.on("interactionCreate", async i => {
       }
       if (cmd === "punish") {
         if (!(await gate(i, "punishments"))) return;
-        const found = await roblox.lookupUser(i.options.getString("username")), u = db.getUser(found.id, found.username);
-        const p = { type: i.options.getString("type"), reason: i.options.getString("reason"), by: i.user.id, at: new Date().toISOString() };
-        u.punishments.push(p); await db.save();
-        const e = embed("Punishment Recorded", "**" + found.username + "**\nType: **" + p.type + "**\nReason: " + clean(p.reason) + "\nBy: <@" + i.user.id + ">");
+        const found = await roblox.lookupUser(i.options.getString("username"));
+        const type = i.options.getString("type");
+        const reason = i.options.getString("reason");
+        const changeRank = i.options.getBoolean("change_rank") === true;
+        const selectedRankId = i.options.getString("rank");
+        const u = db.getUser(found.id, found.username);
+        let selectedRank = null;
+        if (changeRank) {
+          if (!["Demotion", "Termination"].includes(type)) {
+            return sendReply(i, { content: "The change_rank option only applies to Demotion or Termination punishments.", ephemeral: true });
+          }
+          if (!selectedRankId) {
+            return sendReply(i, { content: "You selected change_rank: True. Please also choose the Roblox rank to assign in the rank option.", ephemeral: true });
+          }
+          const groupRoles = await roblox.getGroupRoles();
+          selectedRank = groupRoles.find(r => String(r.id) === selectedRankId);
+          if (!selectedRank) return sendReply(i, { content: "That Roblox rank could not be found. Select it again from the rank suggestions.", ephemeral: true });
+          await roblox.assignRole(found.id, selectedRankId);
+          u.rankHistory.push({ action: type.toLowerCase(), roleId: selectedRankId, rankName: selectedRank.name, by: i.user.id, at: new Date().toISOString() });
+        }
+        const p = { type, reason, by: i.user.id, at: new Date().toISOString(), rankChanged: Boolean(selectedRank), newRankId: selectedRank?.id || null, newRankName: selectedRank?.name || null };
+        u.punishments.push(p);
+        await db.save();
+        const dm = embed("Staff Punishment Notice",
+          "A staff punishment has been recorded for your account.\\n\\n**Roblox account:** " + clean(found.username) +
+          "\\n**Type:** " + type + "\\n**Reason:** " + clean(reason) +
+          (selectedRank ? "\\n**New group rank:** " + clean(selectedRank.name) + " (rank " + selectedRank.rank + ")" : "") +
+          "\\n\\nIf you have questions, contact management.");
+        const linkedDiscordIds = (u.discordIds || []).filter(id => db.raw().discordLinks[id] === found.id);
+        let dmSent = false;
+        for (const discordId of linkedDiscordIds) {
+          const recipient = await client.users.fetch(discordId).catch(() => null);
+          if (recipient && await recipient.send({ components: [dm], flags: MessageFlags.IsComponentsV2 }).then(() => true).catch(() => false)) dmSent = true;
+        }
+        const e = embed("Punishment Recorded",
+          "**" + clean(found.username) + "**\\nType: **" + type + "**\\nReason: " + clean(reason) +
+          "\\nRank changed: **" + (selectedRank ? "True — " + clean(selectedRank.name) : "False") + "**" +
+          "\\nDiscord DM: **" + (dmSent ? "Sent" : "Not sent (no linked Discord account or DMs unavailable)") + "**" +
+          "\\nBy: <@" + i.user.id + ">");
         await log(i.guild, e);
         return sendReply(i, { components: [e], flags: MessageFlags.IsComponentsV2 });
       }
