@@ -10,7 +10,7 @@ const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, setting
   theme: "yellow", requirements: { minutes: 90, sessions: 1 },
   permissions: { activity: [], ranking: [], punishments: [], settings: [] },
   ranks: [], logChannelId: null
-}});
+}, guildSettings: {}});
 let db = defaults();
 let queue = Promise.resolve();
 function load() {
@@ -20,6 +20,15 @@ function load() {
   db = { ...defaults(), ...parsed };
   db.settings = { ...defaults().settings, ...(parsed.settings || {}) };
   db.settings.permissions = { ...defaults().settings.permissions, ...((parsed.settings || {}).permissions || {}) };
+}
+function settings(guildId) {
+  const base = defaults().settings;
+  if (!guildId) return db.settings;
+  if (!db.guildSettings[guildId]) db.guildSettings[guildId] = JSON.parse(JSON.stringify(base));
+  const current = db.guildSettings[guildId];
+  current.requirements = { ...base.requirements, ...(current.requirements || {}) };
+  current.permissions = { ...base.permissions, ...(current.permissions || {}) };
+  return current;
 }
 function save() {
   const snapshot = JSON.stringify(db, null, 2);
@@ -45,4 +54,4 @@ function getUser(id, username) {
   }
   return u;
 }
-module.exports = { load, save, getUser, allUsers: () => Object.values(db.users), settings: () => db.settings, raw: () => db };
+module.exports = { load, save, getUser, allUsers: () => Object.values(db.users), settings, raw: () => db };
