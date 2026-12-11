@@ -5,7 +5,7 @@ const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, ContainerBuilder, TextDisplayBuilder, MessageFlags,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
   RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType,
-  PermissionFlagsBits
+  ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits
 } = require("discord.js");
 const db = require("./store");
 const roblox = require("./roblox");
@@ -52,6 +52,9 @@ const commands = [
   new SlashCommandBuilder().setName("leaderboard").setDescription("View the weekly activity leaderboard"),
   new SlashCommandBuilder().setName("activitycheck").setDescription("Check weekly activity requirements")
     .addStringOption(o => o.setName("username").setDescription("Roblox username (optional)").setRequired(false)),
+  new SlashCommandBuilder().setName("activityreport").setDescription("View activity for a staff team")
+    .addStringOption(o => o.setName("team").setDescription("Staff team to report").setRequired(true)
+      .addChoices({ name: "Management", value: "management" }, { name: "Coordinators", value: "coordinators" }, { name: "Executives", value: "executives" })),
   new SlashCommandBuilder().setName("activityadd").setDescription("Add activity to a Roblox member")
     .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
     .addIntegerOption(o => o.setName("minutes").setDescription("Minutes to add").setMinValue(0).setRequired(true))
@@ -96,11 +99,13 @@ function panel() {
     { label: "Settings access", value: "settings", description: "Choose who can open this panel" }
   );
   const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Audit log channel").setStyle(ButtonStyle.Secondary);
+  const activity = new ButtonBuilder().setCustomId("cfg_activity").setLabel("Activity requirements").setStyle(ButtonStyle.Secondary);
+  const teams = new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff team roles").setStyle(ButtonStyle.Secondary);
   return {
     components: [
-      embed("Lemonz Settings", "## Settings home\n**Step 1:** Choose a command category from the menu.\n**Step 2:** Select the Discord roles from Server 1 that should have access.\n\nThe Server 1 owner and administrators always have access.\n\nRoblox group ranks load automatically from the configured group. Use the button below to configure this server's audit log channel."),
+      embed("Lemonz Settings", "## Settings home\n**Permissions:** Choose a command category and select the Server 1 roles that may use it.\n**Activity requirements:** Set the weekly minutes and session targets for this server.\n**Staff team roles:** Assign Server 1 Discord roles to Management, Coordinators, and Executives for /activityreport.\n\nThe Server 1 owner and administrators always have settings access. Roblox group ranks load automatically."),
       new ActionRowBuilder().addComponents(menu),
-      new ActionRowBuilder().addComponents(logs)
+      new ActionRowBuilder().addComponents(activity, teams, logs)
     ],
     flags: MessageFlags.IsComponentsV2
   };
@@ -122,7 +127,7 @@ client.on("interactionCreate", async i => {
       const cmd = i.commandName;
       await i.deferReply({ ephemeral: !["leaderboard", "profile"].includes(cmd) });
       if (cmd === "help") return sendReply(i, { components: [embed("Lemonz Commands",
-        "**Linking**\n/link (run twice: request code, then verify)\n\n**Activity**\n/leaderboard, /activitycheck, /activityadd\n\n**Profiles**\n/profile\n\n**Ranking**\n/promote, /demote, /setrank\n\n**Punishments**\n/strike, /strikes, /punish\n\n**Settings**\n/settings")], flags: MessageFlags.IsComponentsV2, ephemeral: true });
+        "**Linking**\n/link (run twice: request code, then verify)\n\n**Activity**\n/leaderboard, /activitycheck, /activityreport, /activityadd\n\n**Profiles**\n/profile\n\n**Ranking**\n/promote, /demote, /setrank\n\n**Punishments**\n/strike, /strikes, /punish\n\n**Settings**\n/settings")], flags: MessageFlags.IsComponentsV2, ephemeral: true });
 
       if (cmd === "link") {
         const found = await roblox.lookupUser(i.options.getString("username"));
@@ -172,6 +177,27 @@ client.on("interactionCreate", async i => {
           return (ok ? "✅ " : "❌ ") + "**" + clean(u.username) + "** — " + u.activityMinutes + "/" + req.minutes + " min, " + u.activitySessions + "/" + req.sessions + " sessions";
         });
         return sendReply(i, { components: [embed("Weekly Activity Check", "Requirements: **" + req.minutes + " minutes** and **" + req.sessions + " sessions**\n\n" + lines.join("\n"))], flags: MessageFlags.IsComponentsV2 });
+      }
+      if (cmd === "activityreport") {
+        if (!(await gate(i, "activity"))) return;
+        const team = i.options.getString("team");
+        const authorityGuild = await client.guilds.fetch(authorityGuildId).catch(() => null);
+        if (!authorityGuild) return sendReply(i, { content: "The main management server is unavailable.", ephemeral: true });
+        const roleIds = db.settings(authorityGuildId).teams?.[team] || [];
+        if (!roleIds.length) return sendReply(i, { content: "No Discord roles are assigned to **" + team + "** yet. Configure them in Settings → Staff team roles.", ephemeral: true });
+        const members = await authorityGuild.members.fetch();
+        const teamDiscordIds = new Set(members.filter(m => m.roles.cache.some(r => roleIds.includes(r.id))).map(m => m.id));
+        const users = db.allUsers().filter(u => (u.discordIds || []).some(id => teamDiscordIds.has(id)));
+        const req = db.settings(i.guildId).requirements;
+        if (!users.length) return sendReply(i, { content: "No linked Roblox accounts were found in the **" + team + "** team.", ephemeral: true });
+        users.sort((a,b) => b.activityMinutes - a.activityMinutes || b.activitySessions - a.activitySessions);
+        const lines = users.slice(0, 40).map(u => {
+          const passed = u.activityMinutes >= req.minutes && u.activitySessions >= req.sessions;
+          return (passed ? "✅ " : "❌ ") + "**" + clean(u.username) + "** — " + u.activityMinutes + "/" + req.minutes + " min · " + u.activitySessions + "/" + req.sessions + " sessions";
+        });
+        const passed = users.filter(u => u.activityMinutes >= req.minutes && u.activitySessions >= req.sessions).length;
+        return sendReply(i, { components: [embed(team[0].toUpperCase()+team.slice(1)+" Activity Report",
+          "**Staff tracked:** " + users.length + " · **Meeting requirements:** " + passed + "\n**Weekly target:** " + req.minutes + " minutes and " + req.sessions + " sessions\n\n" + lines.join("\n") + (users.length > 40 ? "\n…and " + (users.length-40) + " more." : ""))], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "activityadd") {
         if (!(await gate(i, "activity"))) return;
@@ -282,6 +308,54 @@ client.on("interactionCreate", async i => {
       db.settings(authorityGuildId).permissions[area] = i.values;
       await db.save();
       return sendReply(i, { components: [embed("Permissions saved", "Saved " + i.values.length + " allowed role(s) for **" + area + "**.")], flags: MessageFlags.IsComponentsV2 });
+    }
+    if (i.isButton() && i.customId === "cfg_activity") {
+      await i.deferReply({ ephemeral: true });
+      if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access required.", ephemeral: true });
+      const req = db.settings(i.guildId).requirements;
+      const modal = new ModalBuilder().setCustomId("cfg_activity_modal:" + i.guildId).setTitle("Weekly activity requirements");
+      const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Required minutes per week").setStyle(TextInputStyle.Short).setRequired(true).setValue(String(req.minutes)).setMaxLength(5);
+      const sessions = new TextInputBuilder().setCustomId("sessions").setLabel("Required sessions per week").setStyle(TextInputStyle.Short).setRequired(true).setValue(String(req.sessions)).setMaxLength(3);
+      modal.addComponents(new ActionRowBuilder().addComponents(minutes), new ActionRowBuilder().addComponents(sessions));
+      return i.showModal(modal);
+    }
+    if (i.isModalSubmit() && i.customId.startsWith("cfg_activity_modal:")) {
+      await i.deferReply({ ephemeral: true });
+      if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access required.", ephemeral: true });
+      const guildId = i.customId.split(":")[1];
+      const minutes = Number(i.fields.getTextInputValue("minutes"));
+      const sessions = Number(i.fields.getTextInputValue("sessions"));
+      if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080 || !Number.isInteger(sessions) || sessions < 0 || sessions > 1000) {
+        return sendReply(i, { content: "Enter whole numbers. Minutes must be 0–10080 and sessions 0–1000.", ephemeral: true });
+      }
+      db.settings(guildId).requirements = { minutes, sessions };
+      await db.save();
+      return sendReply(i, { components: [embed("Activity requirements saved", "Weekly target: **" + minutes + " minutes** and **" + sessions + " sessions**.")], flags: MessageFlags.IsComponentsV2 });
+    }
+    if (i.isButton() && i.customId === "cfg_teams") {
+      await i.deferReply({ ephemeral: true });
+      if (i.guildId !== authorityGuildId) return sendReply(i, { content: "Staff team roles must be configured in the main management server (Server 1).", ephemeral: true });
+      if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access required.", ephemeral: true });
+      const menu = new StringSelectMenuBuilder().setCustomId("cfg_team_select").setPlaceholder("Choose which team to configure").addOptions(
+        { label: "Management", value: "management" }, { label: "Coordinators", value: "coordinators" }, { label: "Executives", value: "executives" }
+      );
+      return sendReply(i, { components: [embed("Configure staff teams", "Choose a team, then select the Discord roles that belong to it. Members with any selected role are included in that team's /activityreport.") , new ActionRowBuilder().addComponents(menu)], flags: MessageFlags.IsComponentsV2 });
+    }
+    if (i.isStringSelectMenu() && i.customId === "cfg_team_select") {
+      await i.deferReply({ ephemeral: true });
+      if (i.guildId !== authorityGuildId || !(await allowed(i, "settings"))) return sendReply(i, { content: "Configure staff team roles from Server 1 with settings access.", ephemeral: true });
+      const team = i.values[0];
+      const selector = new RoleSelectMenuBuilder().setCustomId("cfg_team_roles:" + team).setPlaceholder("Select Server 1 roles for " + team).setMinValues(0).setMaxValues(25);
+      return sendReply(i, { components: [embed("Assign " + team, "Select all roles that should be included in this team. Selecting none clears the team.") , new ActionRowBuilder().addComponents(selector)], flags: MessageFlags.IsComponentsV2 });
+    }
+    if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_team_roles:")) {
+      await i.deferReply({ ephemeral: true });
+      if (i.guildId !== authorityGuildId || !(await allowed(i, "settings"))) return sendReply(i, { content: "Configure staff team roles from Server 1 with settings access.", ephemeral: true });
+      const team = i.customId.split(":")[1];
+      if (!["management","coordinators","executives"].includes(team)) return sendReply(i, { content: "Unknown staff team.", ephemeral: true });
+      db.settings(authorityGuildId).teams[team] = i.values;
+      await db.save();
+      return sendReply(i, { components: [embed("Team roles saved", "Saved **" + i.values.length + "** role(s) for **" + team + "**. /activityreport will use these roles.")], flags: MessageFlags.IsComponentsV2 });
     }
     if (i.isButton() && i.customId === "cfg_logs") {
       await i.deferReply({ ephemeral: true });
