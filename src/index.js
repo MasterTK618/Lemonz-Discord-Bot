@@ -59,9 +59,10 @@ const commands = [
   ...["promote", "demote", "setrank"].map(n => new SlashCommandBuilder().setName(n).setDescription("Assign a configured Roblox group role")
     .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
     .addStringOption(o => o.setName("role").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true))),
-  new SlashCommandBuilder().setName("strike").setDescription("Record a strike against a Roblox member")
-    .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
-    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(true)),
+  new SlashCommandBuilder().setName("strike").setDescription("Issue a strike and DM the linked Discord account")
+    .addUserOption(o => o.setName("discord_user").setDescription("Select the linked Discord user").setRequired(false))
+    .addStringOption(o => o.setName("roblox_username").setDescription("Or enter their Roblox username").setRequired(false))
+    .addStringOption(o => o.setName("reason").setDescription("Reason for the strike").setRequired(true)),
   target("strikes", "View a Roblox member's strikes"),
   new SlashCommandBuilder().setName("punish").setDescription("Record a formal staff punishment")
     .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true))
@@ -197,11 +198,48 @@ client.on("interactionCreate", async i => {
       }
       if (cmd === "strike") {
         if (!(await gate(i, "punishments"))) return;
-        const found = await roblox.lookupUser(i.options.getString("username")), u = db.getUser(found.id, found.username);
+        const discordTarget = i.options.getUser("discord_user");
+        const robloxName = i.options.getString("roblox_username");
+        if (Boolean(discordTarget) === Boolean(robloxName)) {
+          return sendReply(i, { content: "Choose exactly one target: select a Discord user OR enter a Roblox username.", ephemeral: true });
+        }
+        let found, recipient = discordTarget;
+        if (discordTarget) {
+          const robloxId = db.raw().discordLinks[discordTarget.id];
+          if (!robloxId) return sendReply(i, { content: "That Discord user has not linked a Roblox account. Have them complete /link first, or target them by Roblox username if their account is linked.", ephemeral: true });
+          const record = db.allUsers().find(x => x.robloxId === String(robloxId));
+          if (!record) return sendReply(i, { content: "The linked Roblox record could not be found. Ask them to link again.", ephemeral: true });
+          found = { id: record.robloxId, username: record.username };
+        } else {
+          found = await roblox.lookupUser(robloxName);
+          const record = db.getUser(found.id, found.username);
+          const linkedDiscordId = record.discordIds.find(id => db.raw().discordLinks[id] === found.id);
+          if (linkedDiscordId) recipient = await client.users.fetch(linkedDiscordId).catch(() => null);
+        }
+        const u = db.getUser(found.id, found.username);
         const reason = i.options.getString("reason");
-        const s = { id: crypto.randomBytes(3).toString("hex").toUpperCase(), reason, by: i.user.id, at: new Date().toISOString(), expiresAt: Date.now() + 14*86400000 };
-        u.strikes.push(s); await db.save();
-        const e = embed("Strike Issued", "**" + found.username + "**\nReason: " + clean(reason) + "\nStrike ID: " + s.id + "\nExpires: <t:" + Math.floor(s.expiresAt/1000) + ":R>\nIssued by: <@" + i.user.id + ">");
+        const strike = { id: crypto.randomBytes(3).toString("hex").toUpperCase(), reason, by: i.user.id, at: new Date().toISOString(), expiresAt: Date.now() + 14*86400000 };
+        u.strikes.push(strike);
+        await db.save();
+        let dmSent = false;
+        if (recipient) {
+          const notice = embed("You Received a Staff Strike",
+            "A strike has been recorded on your Roblox staff account.\n\n**Roblox account:** " + clean(found.username) +
+            "\n**Reason:** " + clean(reason) +
+            "\n**Strike ID:** " + strike.id +
+            "\n**Expires:** <t:" + Math.floor(strike.expiresAt/1000) + ":R>" +
+            "\n\nIf you believe this was issued incorrectly, contact management.");
+          dmSent = Boolean(await recipient.send({ components: [notice], flags: MessageFlags.IsComponentsV2 }).then(() => true).catch(err => {
+            console.error("Could not DM strike recipient:", err.message);
+            return false;
+          }));
+        }
+        const e = embed("Strike Issued", "**" + clean(found.username) + "**" +
+          "\nReason: " + clean(reason) +
+          "\nStrike ID: " + strike.id +
+          "\nExpires: <t:" + Math.floor(strike.expiresAt/1000) + ":R>" +
+          "\nDiscord DM: " + (dmSent ? "Sent" : "Not sent (no linked Discord account or DMs unavailable)") +
+          "\nIssued by: <@" + i.user.id + ">");
         await log(i.guild, e);
         return sendReply(i, { components: [e], flags: MessageFlags.IsComponentsV2 });
       }
