@@ -101,14 +101,10 @@ function panel() {
   const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Audit log channel").setStyle(ButtonStyle.Secondary);
   const activity = new ButtonBuilder().setCustomId("cfg_activity").setLabel("Activity requirements").setStyle(ButtonStyle.Secondary);
   const teams = new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff team roles").setStyle(ButtonStyle.Secondary);
-  return {
-    components: [
-      embed("Lemonz Settings", "## Settings home\n**Permissions:** Choose a command category and select the Server 1 roles that may use it.\n**Activity requirements:** Set the weekly minutes and session targets for this server.\n**Staff team roles:** Assign Server 1 Discord roles to Management, Coordinators, and Executives for /activityreport.\n\nThe Server 1 owner and administrators always have settings access. Roblox group ranks load automatically."),
-      new ActionRowBuilder().addComponents(menu),
-      new ActionRowBuilder().addComponents(activity, teams, logs)
-    ],
-    flags: MessageFlags.IsComponentsV2
-  };
+  const screen = embed("Lemonz Settings", "## Settings home\n**Permissions:** Choose a command category and select the Server 1 roles that may use it.\n**Activity requirements:** Set the weekly minutes and session targets for this server.\n**Staff team roles:** Assign Server 1 Discord roles to Management, Coordinators, and Executives for /activityreport.\n\nThe Server 1 owner and administrators always have settings access. Roblox group ranks load automatically.")
+    .addActionRowComponents(new ActionRowBuilder().addComponents(menu))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(activity, teams, logs));
+  return { components: [screen], flags: MessageFlags.IsComponentsV2 };
 }
 
 client.once("ready", () => console.log("Lemonz online as " + client.user.tag));
@@ -299,7 +295,7 @@ client.on("interactionCreate", async i => {
       if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
       const area = i.values[0], current = db.settings(authorityGuildId).permissions[area] || [];
       const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select roles from the main management server").setMinValues(0).setMaxValues(25);
-      return sendReply(i, { components: [embed("Choose allowed roles", "Select the Server 1 roles that may use **" + area + "** commands. Selecting none means owner and administrators only."), new ActionRowBuilder().addComponents(selector)], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+      return sendReply(i, { components: [embed("Choose allowed roles", "Select the Server 1 roles that may use **" + area + "** commands. Selecting none means owner and administrators only.").addActionRowComponents(new ActionRowBuilder().addComponents(selector))], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
     }
     if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_roles:")) {
       await i.deferReply({ ephemeral: true });
@@ -338,14 +334,14 @@ client.on("interactionCreate", async i => {
       const menu = new StringSelectMenuBuilder().setCustomId("cfg_team_select").setPlaceholder("Choose which team to configure").addOptions(
         { label: "Management", value: "management" }, { label: "Coordinators", value: "coordinators" }, { label: "Executives", value: "executives" }
       );
-      return sendReply(i, { components: [embed("Configure staff teams", "Choose a team, then select the Discord roles that belong to it. Members with any selected role are included in that team's /activityreport.") , new ActionRowBuilder().addComponents(menu)], flags: MessageFlags.IsComponentsV2 });
+      return sendReply(i, { components: [embed("Configure staff teams", "Choose a team, then select one or more Server 1 Discord roles that belong to it. Members with any selected role are included in that team's /activityreport.").addActionRowComponents(new ActionRowBuilder().addComponents(menu))], flags: MessageFlags.IsComponentsV2 });
     }
     if (i.isStringSelectMenu() && i.customId === "cfg_team_select") {
       await i.deferReply({ ephemeral: true });
       if (i.guildId !== authorityGuildId || !(await allowed(i, "settings"))) return sendReply(i, { content: "Configure staff team roles from Server 1 with settings access.", ephemeral: true });
       const team = i.values[0];
-      const selector = new RoleSelectMenuBuilder().setCustomId("cfg_team_roles:" + team).setPlaceholder("Select Server 1 roles for " + team).setMinValues(0).setMaxValues(25);
-      return sendReply(i, { components: [embed("Assign " + team, "Select all roles that should be included in this team. Selecting none clears the team.") , new ActionRowBuilder().addComponents(selector)], flags: MessageFlags.IsComponentsV2 });
+      const selector = new RoleSelectMenuBuilder().setCustomId("cfg_team_roles:" + team).setPlaceholder("Select Server 1 roles for " + team).setMinValues(1).setMaxValues(25);
+      return sendReply(i, { components: [embed("Assign " + team, "Select one or more Server 1 Discord roles to include in **" + team + "**. Members with any selected role will appear in /activityreport.").addActionRowComponents(new ActionRowBuilder().addComponents(selector))], flags: MessageFlags.IsComponentsV2 });
     }
     if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_team_roles:")) {
       await i.deferReply({ ephemeral: true });
@@ -360,7 +356,7 @@ client.on("interactionCreate", async i => {
       await i.deferReply({ ephemeral: true });
       if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
       const selector = new ChannelSelectMenuBuilder().setCustomId("cfg_log_channel").setPlaceholder("Choose this server's audit log channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
-      return sendReply(i, { components: [embed("Choose audit log channel", "Select a text channel in **this server**. Each server has its own log destination."), new ActionRowBuilder().addComponents(selector)], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+      return sendReply(i, { components: [embed("Choose audit log channel", "Select a text channel in **this server**. Each server has its own log destination.").addActionRowComponents(new ActionRowBuilder().addComponents(selector))], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
     }
     if (i.isChannelSelectMenu() && i.customId === "cfg_log_channel") {
       await i.deferReply({ ephemeral: true });
