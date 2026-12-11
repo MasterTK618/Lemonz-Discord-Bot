@@ -266,10 +266,10 @@ client.on("interactionCreate", async i => {
       return sendReply(i, { components: [embed("Audit channel saved", "This server log destination has been updated.")], flags: MessageFlags.IsComponentsV2 });
     }
   } catch (err) {
-    console.error(err);
-    const payload = { content: "Error: " + err.message, ephemeral: true };
-    if (i.replied || i.deferred) await i.followUp(payload).catch(() => {});
-    else await sendReply(i, payload).catch(() => {});
+    console.error("Interaction failed:", err);
+    const payload = { content: "Lemonz couldn't complete that request: " + err.message };
+    if (i.deferred || i.replied) await i.editReply(payload).catch(() => {});
+    else await i.reply({ ...payload, ephemeral: true }).catch(() => {});
   }
 });
 
