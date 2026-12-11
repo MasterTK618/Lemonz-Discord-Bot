@@ -255,10 +255,17 @@ client.on("interactionCreate", async i => {
         const e=embed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>\nExpires: <t:"+expiresTimestamp+":F>\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **Delivered**\nIssued by: <@"+i.user.id+">");
         await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }      if(cmd==="history"){
-        if(!(await gate(i,"punishments")))return;const {found,record:u}=await resolveTarget(i),entries=[...(u.punishments||[])];for(const strike of (u.strikes||[])){if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});}entries.sort((a,b)=>new Date(b.at)-new Date(a.at));const lines=entries.slice(0,20).map(x=>"• **"+clean(x.type||"Punishment")+"** — "+clean(x.reason||"No reason")+" · <t:"+Math.floor(new Date(x.at).getTime()/1000)+":d>");
-        return sendReply(i,{components:[embed("📜 History — "+clean(found.username),lines.join("\n")||"No punishments recorded.")],flags:MessageFlags.IsComponentsV2});
-      }
-      if (cmd === "settings") {
+        if(!(await gate(i,"punishments")))return;
+        const discordUser=i.options.getUser("discord_user"),robloxUsername=i.options.getString("roblox_username");
+        if(Boolean(discordUser)===Boolean(robloxUsername))throw new Error("Select a Discord user or enter a Roblox username.");
+        let found,record=null,entries=[];
+        if(discordUser){const linkedId=db.raw().discordLinks[discordUser.id];record=linkedId?db.allUsers().find(u=>u.robloxId===String(linkedId))||null:null;found={id:linkedId||null,username:record?.username||discordUser.username};entries=[...(db.raw().discordPunishments[discordUser.id]||[])];}
+        else{found=await roblox.lookupUser(robloxUsername);record=db.allUsers().find(u=>u.robloxId===String(found.id))||null;if(record)entries.push(...(record.punishments||[]));}
+        if(record){for(const strike of (record.strikes||[])){if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});}}
+        entries.sort((x,y)=>new Date(y.at)-new Date(x.at));
+        const lines=entries.slice(0,20).map(x=>"• **"+clean(x.type||"Punishment")+"** — "+clean(x.reason||"No reason")+" · <t:"+Math.floor(new Date(x.at).getTime()/1000)+":d>"+(x.expiresAt?" · Expires <t:"+Math.floor(new Date(x.expiresAt).getTime()/1000)+":d>":""));
+        return sendReply(i,{components:[embed("History — "+clean(found.username),lines.join("\n")||"No punishments recorded.")],flags:MessageFlags.IsComponentsV2});
+      }      if (cmd === "settings") {
         if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
         return sendReply(i, { ...panel(), flags: MessageFlags.IsComponentsV2, ephemeral: true });
       }
