@@ -16,7 +16,7 @@ const embed = (title, description) => new EmbedBuilder().setColor(YELLOW).setTit
 const clean = s => String(s || "").replace(/[<>@]/g, "");
 const tracked = q => db.allUsers().find(u => u.robloxId === String(q).toLowerCase() || u.username.toLowerCase() === String(q).toLowerCase());
 const allowed = (i, area) => {
-  const roles = db.settings().permissions[area] || [];
+  const roles = db.settings(i.guildId).permissions[area] || [];
   if (!roles.length) return i.guild?.ownerId === i.user.id || i.memberPermissions?.has(PermissionFlagsBits.Administrator);
   return i.guild?.ownerId === i.user.id || i.member?.roles?.cache?.some(r => roles.includes(r.id));
 };
@@ -26,9 +26,9 @@ const gate = (i, area) => {
   return false;
 };
 const log = async (guild, e) => {
-  const id = db.settings().logChannelId;
+  const id = process.env.LOG_CHANNEL_ID;
   if (!id) return;
-  const ch = await guild?.channels.fetch(id).catch(() => null);
+  const ch = await client.channels.fetch(id).catch(() => null);
   if (ch?.isTextBased()) ch.send({ embeds: [e] }).catch(() => {});
 };
 const target = (name, description) => new SlashCommandBuilder().setName(name).setDescription(description)
@@ -63,10 +63,16 @@ const commands = [
 async function register() {
   if (!process.env.DISCORD_TOKEN || !process.env.DISCORD_CLIENT_ID) throw new Error("Missing DISCORD_TOKEN or DISCORD_CLIENT_ID.");
   const rest = new REST({ version: "10" }).setToken(process.env.DISCORD_TOKEN);
-  const route = process.env.DISCORD_GUILD_ID
-    ? Routes.applicationGuildCommands(process.env.DISCORD_CLIENT_ID, process.env.DISCORD_GUILD_ID)
-    : Routes.applicationCommands(process.env.DISCORD_CLIENT_ID);
-  await rest.put(route, { body: commands });
+  const guildIds = [process.env.DISCORD_GUILD_ID_1, process.env.DISCORD_GUILD_ID_2].filter(Boolean);
+  if (guildIds.length) {
+    for (const guildId of [...new Set(guildIds)]) {
+      await rest.put(Routes.applicationGuildCommands(process.env.DISCORD_CLIENT_ID, guildId), { body: commands });
+      console.log("Registered slash commands in guild " + guildId);
+    }
+  } else {
+    await rest.put(Routes.applicationCommands(process.env.DISCORD_CLIENT_ID), { body: commands });
+    console.log("Registered global slash commands.");
+  }
 }
 
 function panel() {
@@ -131,7 +137,7 @@ client.on("interactionCreate", async i => {
       }
       if (cmd === "activitycheck") {
         if (!gate(i, "activity")) return;
-        const req = db.settings().requirements, name = i.options.getString("username");
+        const req = db.settings(i.guildId).requirements, name = i.options.getString("username");
         const list = name ? [tracked(name)].filter(Boolean) : db.allUsers();
         if (!list.length) return i.reply({ content: "No tracked Roblox users found.", ephemeral: true });
         const lines = list.slice(0, 20).map(u => {
@@ -152,7 +158,7 @@ client.on("interactionCreate", async i => {
       if (["promote", "demote", "setrank"].includes(cmd)) {
         if (!gate(i, "ranking")) return;
         const found = await roblox.lookupUser(i.options.getString("username")), roleId = i.options.getString("role");
-        if (!db.settings().ranks.some(r => String(r.id) === roleId)) return i.reply({ content: "That role ID is not in Settings. Add it to the configured Roblox rank list first.", ephemeral: true });
+        if (!db.settings(i.guildId).ranks.some(r => String(r.id) === roleId)) return i.reply({ content: "That role ID is not in Settings. Add it to the configured Roblox rank list first.", ephemeral: true });
         await roblox.assignRole(found.id, roleId);
         const u = db.getUser(found.id, found.username);
         u.rankHistory.push({ action: cmd, roleId, by: i.user.id, at: new Date().toISOString() });
@@ -197,14 +203,14 @@ client.on("interactionCreate", async i => {
 
     if (i.isStringSelectMenu() && i.customId === "cfg_area") {
       if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
-      const area = i.values[0], current = db.settings().permissions[area] || [];
+      const area = i.values[0], current = db.settings(i.guildId).permissions[area] || [];
       const selector = new RoleSelectMenuBuilder().setCustomId("cfg_roles:" + area).setPlaceholder("Select every role allowed").setMinValues(0).setMaxValues(25);
       return i.reply({ content: "**" + area + "** — choose multiple roles. An empty selection means owner/administrator only.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
     }
     if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_roles:")) {
       if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
       const area = i.customId.split(":")[1];
-      db.settings().permissions[area] = i.values;
+      db.settings(i.guildId).permissions[area] = i.values;
       await db.save();
       return i.update({ content: "Saved " + i.values.length + " authorized role(s) for " + area + ".", components: [] });
     }
@@ -220,22 +226,14 @@ client.on("interactionCreate", async i => {
     if (i.isModalSubmit() && i.customId === "rank_modal") {
       if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
       const id = i.fields.getTextInputValue("role_id").trim(), name = i.fields.getTextInputValue("role_name").trim();
-      const ranks = db.settings().ranks, at = ranks.findIndex(r => String(r.id) === id);
+      const ranks = db.settings(i.guildId).ranks, at = ranks.findIndex(r => String(r.id) === id);
       if (at >= 0) ranks[at] = { id, name }; else ranks.push({ id, name });
       await db.save();
       return i.reply({ content: "Saved Roblox role **" + name + "** (" + id + ").", ephemeral: true });
     }
     if (i.isButton() && i.customId === "cfg_logs") {
       if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
-      const modal = new ModalBuilder().setCustomId("log_modal").setTitle("Audit log channel");
-      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("channel_id").setLabel("Discord channel ID (blank disables)").setStyle(TextInputStyle.Short).setRequired(false)));
-      return i.showModal(modal);
-    }
-    if (i.isModalSubmit() && i.customId === "log_modal") {
-      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
-      db.settings().logChannelId = i.fields.getTextInputValue("channel_id").trim() || null;
-      await db.save();
-      return i.reply({ content: "Audit log channel saved.", ephemeral: true });
+      return i.reply({ content: "Set LOG_GUILD_ID and LOG_CHANNEL_ID in your Bot-Hosting Environment tab, then restart the bot. Logs from both command servers will be sent to that channel.", ephemeral: true });
     }
   } catch (err) {
     console.error(err);
