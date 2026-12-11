@@ -67,6 +67,7 @@ const commands = [
   ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
   new SlashCommandBuilder().setName("punish").setDescription("Issue a staff punishment").addStringOption(o=>o.setName("type").setDescription("Punishment type").setRequired(true).addChoices({name:"Warn",value:"warn"},{name:"Strike",value:"strike"},{name:"Demotion",value:"demotion"},{name:"Termination",value:"termination"})).addStringOption(o=>o.setName("reason").setDescription("Reason").setRequired(true)).addUserOption(o=>o.setName("discord_user").setDescription("Select their Discord account").setRequired(false)).addStringOption(o=>o.setName("roblox_username").setDescription("Or enter their Roblox username").setRequired(false)).addBooleanOption(o=>o.setName("change_rank").setDescription("True changes their rank; False only records it").setRequired(false)).addStringOption(o=>o.setName("rank").setDescription("Rank to assign when change_rank is True").setAutocomplete(true).setRequired(false)).toJSON(),
   target("history","View a member's punishment history"),
+  new SlashCommandBuilder().setName("help").setDescription("View Lemonz bot commands and instructions").toJSON(),
   new SlashCommandBuilder().setName("settings").setDescription("Open Lemonz settings").toJSON()
 ];
 
@@ -120,25 +121,53 @@ client.on("interactionCreate", async i => {
       const cmd = i.commandName;
       await i.deferReply({ ephemeral: !["leaderboard", "profile"].includes(cmd) });
 
+      if (cmd === "help") {
+        const content = [
+          "## Lemonz Commands",
+          "",
+          "**Linking**",
+          "`/link username:` Verify and connect your Roblox account.",
+          "",
+          "**Activity**",
+          "`/leaderboard` — Top 12 weekly activity records.",
+          "`/activity` — View one member\u2019s activity.",
+          "`/activityreport team:` — View a staff team\u2019s activity.",
+          "`/adjust-activity` — Add, subtract, or set minutes or shifts.",
+          "",
+          "**Profiles and ranking**",
+          "`/profile` — View rank, team, shifts, and minutes.",
+          "`/promote`, `/demote`, `/setrank` — Change a Roblox group rank.",
+          "",
+          "**Punishments**",
+          "`/punish` — Issue a warn, strike, demotion, or termination. The member must be linked so the bot can DM them.",
+          "`/history` — View a member\u2019s punishment history.",
+          "",
+          "**Settings**",
+          "`/settings` — Configure permissions, requirements, teams, log channels, and punishment DM messages.",
+          "",
+          "Some commands require the appropriate staff role configured in the main server. Use `/link` before commands that need a Roblox account."
+        ].join("\n");
+        return sendReply(i, { content, ephemeral: true });
+      }
       if (cmd === "link") {
         const found = await roblox.lookupUser(i.options.getString("username"));
         const pending = db.raw().pendingLinks[i.user.id];
         if (pending && pending.robloxId === found.id && pending.expiresAt > Date.now()) {
           if (!await roblox.verifyBio(found.id, pending.code)) {
-            return sendReply(i, { content: "🔐 Verification pending! Add **" + pending.code + "** to your Roblox profile About/Description, then run /link again. The code expires in 15 minutes.", ephemeral: true });
+            return sendReply(i, { content: "🔐 **Verification not complete yet**\n\n1. Open your Roblox profile.\n2. Edit your About section and paste this exact code:\n\n**" + pending.code + "**\n\n3. Save your profile.\n4. Return here and run `/link` again with the same username.\n\nYour code expires in 15 minutes.", ephemeral: true });
           }
           const record = db.getUser(found.id, found.username);
           if (!record.discordIds.includes(i.user.id)) record.discordIds.push(i.user.id);
           db.raw().discordLinks[i.user.id] = found.id;
           delete db.raw().pendingLinks[i.user.id];
           await db.save();
-          return sendReply(i, { content: "✅ Successfully linked **" + found.username + "** to your Roblox record!", ephemeral: true });
+          return sendReply(i, { content: "✅ **Verification successful!**\nYour Discord account is now linked to Roblox user **" + found.username + "**. You can now use your staff commands.", ephemeral: true });
         }
-        const code = "LEMONZ-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+        const code = "🍋 LEMONZ-" + crypto.randomBytes(3).toString("hex").toUpperCase();
         db.getUser(found.id, found.username);
         db.raw().pendingLinks[i.user.id] = { robloxId: found.id, username: found.username, code, createdAt: Date.now(), expiresAt: Date.now() + 15 * 60 * 1000 };
         await db.save();
-        return sendReply(i, { content: "🔗 **Link your Roblox account**\nAdd **" + code + "** to your Roblox profile About/Description, then run /link again with the same username to verify. Expires in 15 minutes.", ephemeral: true });
+        return sendReply(i, { content: "🔗 **Link your Roblox account — Step 1 of 2**\n\nWe found **" + found.username + "**. To prove this account belongs to you:\n\n1. Copy the verification code below.\n2. Open your Roblox profile and edit the **About** section.\n3. Paste the code into your About section and save.\n4. Return here and run `/link` again with the same Roblox username.\n\n**Your verification code:**\n`" + code + "`\n\n⏳ This code expires in 15 minutes. Do not share it with anyone.", ephemeral: true });
       }
       if(cmd==="profile"||cmd==="activity"){
         if(cmd==="activity"&&!(await gate(i,"activity")))return;
