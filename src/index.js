@@ -253,7 +253,7 @@ client.on("interactionCreate", async i => {
       if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access is controlled by roles in the main management server.", ephemeral: true });
       db.settings(i.guildId).logChannelId = i.values[0];
       await db.save();
-      return i.update({ content: "Saved this server's audit log channel.", components: [] });
+      return i.update({ components: [embed("Audit channel saved", "This server log destination has been updated.")], flags: MessageFlags.IsComponentsV2 });
     }
   } catch (err) {
     console.error(err);
