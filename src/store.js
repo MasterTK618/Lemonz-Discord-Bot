@@ -38,6 +38,8 @@ function settings(guildId) {
   current.teams = { ...base.teams, ...(current.teams || {}) };
   current.logChannels = { ...base.logChannels, ...(current.logChannels || {}) };
   current.punishmentMessages = { ...base.punishmentMessages, ...(current.punishmentMessages || {}) };
+  const oldTemplates = { warn: "A staff warning has been recorded.\\nReason: {reason}", strike: "A staff strike has been recorded.\\nReason: {reason}", demotion: "A staff demotion has been recorded.\\nReason: {reason}", termination: "Your staff role has been terminated.\\nReason: {reason}" };
+  for (const key of Object.keys(oldTemplates)) if (current.punishmentMessages[key] === oldTemplates[key]) current.punishmentMessages[key] = base.punishmentMessages[key];
   return current;
 }
 function save() {
