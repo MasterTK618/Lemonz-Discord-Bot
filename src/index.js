@@ -9,7 +9,7 @@ const {
 } = require("discord.js");
 const db = require("./store");
 const roblox = require("./roblox");
-const YELLOW = 0xF5C542;
+const YELLOW = 0xF5D66F;
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
 
 const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Management"));
@@ -125,20 +125,20 @@ client.on("interactionCreate", async i => {
         const pending = db.raw().pendingLinks[i.user.id];
         if (pending && pending.robloxId === found.id && pending.expiresAt > Date.now()) {
           if (!await roblox.verifyBio(found.id, pending.code)) {
-            return sendReply(i, { content: "Add " + pending.code + " to your Roblox profile About/Description, then run /link again. The code expires in 15 minutes.", ephemeral: true });
+            return sendReply(i, { content: "🔐 Verification pending! Add **" + pending.code + "** to your Roblox profile About/Description, then run /link again. The code expires in 15 minutes.", ephemeral: true });
           }
           const record = db.getUser(found.id, found.username);
           if (!record.discordIds.includes(i.user.id)) record.discordIds.push(i.user.id);
           db.raw().discordLinks[i.user.id] = found.id;
           delete db.raw().pendingLinks[i.user.id];
           await db.save();
-          return sendReply(i, { content: "Successfully linked " + found.username + " to your Roblox record.", ephemeral: true });
+          return sendReply(i, { content: "✅ Successfully linked **" + found.username + "** to your Roblox record!", ephemeral: true });
         }
         const code = "LEMONZ-" + crypto.randomBytes(3).toString("hex").toUpperCase();
         db.getUser(found.id, found.username);
         db.raw().pendingLinks[i.user.id] = { robloxId: found.id, username: found.username, code, createdAt: Date.now(), expiresAt: Date.now() + 15 * 60 * 1000 };
         await db.save();
-        return sendReply(i, { content: "Add " + code + " to your Roblox profile About/Description, then run /link again with the same username to finish linking. Expires in 15 minutes.", ephemeral: true });
+        return sendReply(i, { content: "🔗 **Link your Roblox account**\nAdd **" + code + "** to your Roblox profile About/Description, then run /link again with the same username to verify. Expires in 15 minutes.", ephemeral: true });
       }
       if(cmd==="profile"||cmd==="activity"){
         if(cmd==="activity"&&!(await gate(i,"activity")))return;
@@ -150,7 +150,7 @@ client.on("interactionCreate", async i => {
         const list = db.allUsers().filter(u => u.activityMinutes || u.activitySessions)
           .sort((a,b) => b.activityMinutes - a.activityMinutes || b.activitySessions - a.activitySessions).slice(0, 12);
         const lines = list.length ? list.map((u,n) => (n+1) + ". **" + clean(u.username) + "** — " + u.activityMinutes + " min · " + u.activitySessions + " sessions") : ["No activity has been recorded yet."];
-        return sendReply(i, { components: [embed("Weekly Activity Leaderboard", lines.join("\n"))], flags: MessageFlags.IsComponentsV2 });
+        return sendReply(i, { components: [embed("🏆 Weekly Activity Leaderboard", lines.join("\n"))], flags: MessageFlags.IsComponentsV2 });
       }
 
       if (cmd === "activityreport") {
@@ -172,7 +172,7 @@ client.on("interactionCreate", async i => {
         });
         const passed = users.filter(u => u.activityMinutes >= req.minutes && u.activitySessions >= req.sessions).length;
         await log(i.guild,"activity",embed("📊 Team Activity Report","Report generated for "+team+" by <@"+i.user.id+">."));
-        return sendReply(i, { components: [embed(team[0].toUpperCase()+team.slice(1)+" Activity Report",
+        return sendReply(i, { components: [embed("📊 "+team[0].toUpperCase()+team.slice(1)+" Activity Report",
           "**Staff tracked:** " + users.length + " · **Meeting requirements:** " + passed + "\n**Weekly target:** " + req.minutes + " minutes and " + req.sessions + " sessions\n\n" + lines.join("\n") + (users.length > 40 ? "\n…and " + (users.length-40) + " more." : ""))], flags: MessageFlags.IsComponentsV2 });
       }
       if(cmd==="adjust-activity"){
@@ -198,6 +198,7 @@ client.on("interactionCreate", async i => {
       if(cmd==="punish"){
         if(!(await gate(i,"punishments")))return;const {found,record:u,recipient}=await resolveTarget(i),type=i.options.getString("type"),reason=i.options.getString("reason"),change=i.options.getBoolean("change_rank"),rankId=i.options.getString("rank");let selected=null;
         if(change===true&&!["demotion","termination"].includes(type))return sendReply(i,{components:[embed("⚠️ Rank change not available","The True/False rank option only applies to demotion and termination.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+        if(["demotion","termination"].includes(type)&&change===null)return sendReply(i,{components:[embed("❓ Confirm rank change","Choose **True** to assign a new Roblox rank, or **False** to record the punishment without changing their rank.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         if(["demotion","termination"].includes(type)&&change===true){if(!rankId)return sendReply(i,{components:[embed("⚠️ Rank required","You selected **True**. Choose the Roblox rank to assign.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});const roles=await roblox.getGroupRoles();selected=roles.find(r=>String(r.id)===rankId);if(!selected)throw new Error("That Roblox rank was not found. Select it again.");await roblox.assignRole(found.id,rankId);u.rankHistory.push({action:type,roleId:rankId,rankName:selected.name,by:i.user.id,at:new Date().toISOString()});}
         else if(rankId)return sendReply(i,{components:[embed("⚠️ Rank option ignored","Choose **True** for change_rank before selecting a rank. False leaves their rank unchanged.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         const p={type,reason,by:i.user.id,at:new Date().toISOString(),rankChanged:Boolean(selected),newRankName:selected?.name||null};u.punishments.push(p);if(type==="strike")u.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:p.at,expiresAt:Date.now()+14*86400000});await db.save();
@@ -231,7 +232,7 @@ client.on("interactionCreate", async i => {
       return sendReply(i, { components: [embed("Permissions saved", "Saved " + i.values.length + " allowed role(s) for **" + area + "**.")], flags: MessageFlags.IsComponentsV2 });
     }
     if (i.isButton() && i.customId === "cfg_activity") {
-      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access required.", ephemeral: true });
+      if (!(await allowed(i, "settings"))) return i.reply({ components:[embed("🔒 Settings access required","You cannot edit activity requirements.")], flags:MessageFlags.IsComponentsV2, ephemeral:true });
       const req = db.settings(i.guildId).requirements;
       const modal = new ModalBuilder().setCustomId("cfg_activity_modal:" + i.guildId).setTitle("Weekly activity requirements");
       const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Required minutes per week").setStyle(TextInputStyle.Short).setRequired(true).setValue(String(req.minutes)).setMaxLength(5);
