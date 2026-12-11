@@ -29,7 +29,9 @@ const log = async (guild, e) => {
   const id = process.env.LOG_CHANNEL_ID;
   if (!id) return;
   const ch = await client.channels.fetch(id).catch(() => null);
-  if (ch?.isTextBased()) ch.send({ embeds: [e] }).catch(() => {});
+  if (!ch?.isTextBased()) { console.error("Configured LOG_CHANNEL_ID is unavailable or is not a text channel."); return; }
+  if (process.env.LOG_GUILD_ID && ch.guildId !== process.env.LOG_GUILD_ID) { console.error("LOG_CHANNEL_ID does not belong to LOG_GUILD_ID."); return; }
+  ch.send({ embeds: [e] }).catch(err => console.error("Could not send audit log:", err));
 };
 const target = (name, description) => new SlashCommandBuilder().setName(name).setDescription(description)
   .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true));
