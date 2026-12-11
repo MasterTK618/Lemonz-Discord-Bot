@@ -280,22 +280,6 @@ client.on("interactionCreate", async i => {
     }
     if(i.isButton()&&i.customId==="cfg_messages"){
       if(!(await allowed(i,"settings")))return i.reply({components:[embed("🔒 Settings access required","You cannot edit punishment messages.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
-      const cfg=db.settings(i.guildId),messages=cfg.punishmentMessages;
-      const modal=new ModalBuilder().setCustomId("cfg_messages_modal:"+i.guildId).setTitle("Punishment DM messages");
-      const labels=[["warn","Warn message"],["strike","Strike message"],["demotion","Demotion message"],["termination","Termination message"]];
-      modal.addComponents(...labels.map(([key,label])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(900).setValue(messages[key])));
-      return i.showModal(modal);
-    }
-    if(i.isModalSubmit()&&i.customId.startsWith("cfg_messages_modal:")){
-      await i.deferReply({ephemeral:true});
-      if(!(await allowed(i,"settings")))return sendReply(i,{components:[embed("🔒 Settings access required","You cannot edit punishment messages.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
-      const cfg=db.settings(i.guildId);
-      cfg.punishmentMessages={warn:i.fields.getTextInputValue("warn"),strike:i.fields.getTextInputValue("strike"),demotion:i.fields.getTextInputValue("demotion"),termination:i.fields.getTextInputValue("termination")};
-      await db.save();
-      return sendReply(i,{components:[embed("✅ Messages saved","All punishment DM messages have been updated. Use {username}, {type}, {reason}, and {rank} as placeholders.")],flags:MessageFlags.IsComponentsV2});
-    }
-    if(i.isButton()&&i.customId==="cfg_messages"){
-      if(!(await allowed(i,"settings")))return i.reply({components:[embed("🔒 Settings access required","You cannot edit punishment messages.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
       const messages=db.settings(i.guildId).punishmentMessages;
       const modal=new ModalBuilder().setCustomId("cfg_messages_modal:"+i.guildId).setTitle("Punishment DM messages");
       const fields=[["warn","Warn message"],["strike","Strike message"],["demotion","Demotion message"],["termination","Termination message"]];
