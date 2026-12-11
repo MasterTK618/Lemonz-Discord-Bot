@@ -2,7 +2,7 @@ require("dotenv").config();
 const http = require("node:http");
 const crypto = require("node:crypto");
 const {
-  Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, EmbedBuilder,
+  Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, ContainerBuilder, TextDisplayBuilder, MessageFlags,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
   RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle,
   PermissionFlagsBits
@@ -12,7 +12,7 @@ const roblox = require("./roblox");
 const YELLOW = 0xF5C542;
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
-const embed = (title, description) => new EmbedBuilder().setColor(YELLOW).setTitle(title).setDescription(description).setFooter({ text: "Lemonz Management" }).setTimestamp();
+const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Management"));
 const clean = s => String(s || "").replace(/[<>@]/g, "");
 const tracked = q => db.allUsers().find(u => u.robloxId === String(q).toLowerCase() || u.username.toLowerCase() === String(q).toLowerCase());
 const authorityGuildId = process.env.DISCORD_GUILD_ID_1;
@@ -37,13 +37,12 @@ const log = async (guild, e) => {
   if (!id) return;
   const ch = await guild.channels.fetch(id).catch(() => null);
   if (!ch?.isTextBased()) { console.error("The configured audit channel is unavailable in guild " + guild.id); return; }
-  await ch.send({ embeds: [e] }).catch(err => console.error("Could not send audit log:", err));
+  await ch.send({ components: [e], flags: MessageFlags.IsComponentsV2 }).catch(err => console.error("Could not send audit log:", err));
 };
 const target = (name, description) => new SlashCommandBuilder().setName(name).setDescription(description)
   .addStringOption(o => o.setName("username").setDescription("Roblox username").setRequired(true));
 const commands = [
-  target("link", "Start linking your Roblox account"),
-  target("verify", "Verify the code in your Roblox profile bio"),
+  target("link", "Link or verify your Roblox account"),
   target("profile", "View a Roblox member profile"),
   new SlashCommandBuilder().setName("leaderboard").setDescription("View the weekly activity leaderboard"),
   new SlashCommandBuilder().setName("activitycheck").setDescription("Check weekly activity requirements")
@@ -92,7 +91,7 @@ function panel() {
   );
   const ranks = new ButtonBuilder().setCustomId("cfg_ranks").setLabel("Configure Roblox ranks").setStyle(ButtonStyle.Secondary);
   const logs = new ButtonBuilder().setCustomId("cfg_logs").setLabel("Set audit log channel").setStyle(ButtonStyle.Secondary);
-  return { embeds: [embed("Lemonz Settings", "Choose a category to assign **multiple Discord roles**. You can also add Roblox role IDs and choose the audit log channel.")],
+  return { components: [embed("Lemonz Settings", "Choose a category to assign **multiple Discord roles**. You can also add Roblox role IDs and choose the audit log channel.")],
     components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(ranks, logs)] };
 }
 
@@ -102,28 +101,27 @@ client.on("interactionCreate", async i => {
     if (i.isChatInputCommand()) {
       const cmd = i.commandName;
       if (cmd === "help") return i.reply({ embeds: [embed("Lemonz Commands",
-        "**Linking**\n/link, /verify\n\n**Activity**\n/leaderboard, /activitycheck, /activityadd\n\n**Profiles**\n/profile\n\n**Ranking**\n/promote, /demote, /setrank\n\n**Punishments**\n/strike, /strikes, /punish\n\n**Settings**\n/settings")], ephemeral: true });
+        "**Linking**\n/link (run twice: request code, then verify)\n\n**Activity**\n/leaderboard, /activitycheck, /activityadd\n\n**Profiles**\n/profile\n\n**Ranking**\n/promote, /demote, /setrank\n\n**Punishments**\n/strike, /strikes, /punish\n\n**Settings**\n/settings")], ephemeral: true });
 
       if (cmd === "link") {
-        const u = await roblox.lookupUser(i.options.getString("username"));
+        const found = await roblox.lookupUser(i.options.getString("username"));
+        const pending = db.raw().pendingLinks[i.user.id];
+        if (pending && pending.robloxId === found.id && pending.expiresAt > Date.now()) {
+          if (!await roblox.verifyBio(found.id, pending.code)) {
+            return i.reply({ content: "Add " + pending.code + " to your Roblox profile About/Description, then run /link again. The code expires in 15 minutes.", ephemeral: true });
+          }
+          const record = db.getUser(found.id, found.username);
+          if (!record.discordIds.includes(i.user.id)) record.discordIds.push(i.user.id);
+          db.raw().discordLinks[i.user.id] = found.id;
+          delete db.raw().pendingLinks[i.user.id];
+          await db.save();
+          return i.reply({ content: "Successfully linked " + found.username + " to your Roblox record.", ephemeral: true });
+        }
         const code = "LEMONZ-" + crypto.randomBytes(3).toString("hex").toUpperCase();
-        db.getUser(u.id, u.username);
-        db.raw().pendingLinks[i.user.id] = { robloxId: u.id, username: u.username, code, createdAt: Date.now() };
+        db.getUser(found.id, found.username);
+        db.raw().pendingLinks[i.user.id] = { robloxId: found.id, username: found.username, code, createdAt: Date.now(), expiresAt: Date.now() + 15 * 60 * 1000 };
         await db.save();
-        return i.reply({ embeds: [embed("Roblox Verification", "Add this code to your Roblox profile About/Description, then run /verify with the same username:\n\n**" + code + "**\n\nYour records are stored by Roblox user ID, not Discord ID.")], ephemeral: true });
-      }
-      if (cmd === "verify") {
-        const p = db.raw().pendingLinks[i.user.id];
-        if (!p) return i.reply({ content: "Start with /link first.", ephemeral: true });
-        const input = i.options.getString("username").toLowerCase();
-        if (input !== p.username.toLowerCase() && input !== p.robloxId) return i.reply({ content: "That username does not match your pending link.", ephemeral: true });
-        if (!await roblox.verifyBio(p.robloxId, p.code)) return i.reply({ content: "The verification code is not visible in " + p.username + "'s Roblox profile description yet.", ephemeral: true });
-        const u = db.getUser(p.robloxId, p.username);
-        if (!u.discordIds.includes(i.user.id)) u.discordIds.push(i.user.id);
-        db.raw().discordLinks[i.user.id] = p.robloxId;
-        delete db.raw().pendingLinks[i.user.id];
-        await db.save();
-        return i.reply({ embeds: [embed("Account Linked", "Discord is linked to Roblox **" + p.username + "**. Activity, strikes, and rank history remain attached to Roblox ID " + p.robloxId + ".")], ephemeral: true });
+        return i.reply({ content: "Add " + code + " to your Roblox profile About/Description, then run /link again with the same username to finish linking. Expires in 15 minutes.", ephemeral: true });
       }
       if (cmd === "profile") {
         const u = await roblox.lookupUser(i.options.getString("username")).catch(() => null);
@@ -155,7 +153,7 @@ client.on("interactionCreate", async i => {
         return i.reply({ embeds: [embed("Weekly Activity Check", "Requirements: **" + req.minutes + " minutes** and **" + req.sessions + " sessions**\n\n" + lines.join("\n"))] });
       }
       if (cmd === "activityadd") {
-        if (!gate(i, "activity")) return;
+        if (!(await gate(i, "activity"))) return;
         const found = await roblox.lookupUser(i.options.getString("username"));
         const u = db.getUser(found.id, found.username), minutes = i.options.getInteger("minutes"), sessions = i.options.getInteger("sessions");
         u.activityMinutes += minutes; u.activitySessions += sessions;
@@ -166,14 +164,14 @@ client.on("interactionCreate", async i => {
       if (["promote", "demote", "setrank"].includes(cmd)) {
         if (!(await gate(i, "ranking"))) return;
         const found = await roblox.lookupUser(i.options.getString("username")), roleId = i.options.getString("role");
-        if (!db.settings(i.guildId).ranks.some(r => String(r.id) === roleId)) return i.reply({ content: "That role ID is not in Settings. Add it to the configured Roblox rank list first.", ephemeral: true });
+        if (!db.settings(authorityGuildId).ranks.some(r => String(r.id) === roleId)) return i.reply({ content: "That role ID is not in Settings. Add it to the configured Roblox rank list first.", ephemeral: true });
         await roblox.assignRole(found.id, roleId);
         const u = db.getUser(found.id, found.username);
         u.rankHistory.push({ action: cmd, roleId, by: i.user.id, at: new Date().toISOString() });
         await db.save();
         const e = embed("Group Rank Changed", "**" + found.username + "**\nAction: **" + cmd + "**\nNew Roblox role ID: " + roleId + "\nBy: <@" + i.user.id + ">");
         await log(i.guild, e);
-        return i.reply({ embeds: [e] });
+        return i.reply({ components: [e], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "strike") {
         if (!(await gate(i, "punishments"))) return;
@@ -186,7 +184,7 @@ client.on("interactionCreate", async i => {
         return i.reply({ embeds: [e] });
       }
       if (cmd === "strikes") {
-        if (!gate(i, "punishments")) return;
+        if (!(await gate(i, "punishments"))) return;
         const found = await roblox.lookupUser(i.options.getString("username")).catch(() => null);
         const u = found ? tracked(found.id) : tracked(i.options.getString("username"));
         if (!u) return i.reply({ content: "No record found for that Roblox user.", ephemeral: true });
@@ -217,7 +215,7 @@ client.on("interactionCreate", async i => {
       return i.reply({ content: "**" + area + "** — choose multiple roles. An empty selection means owner/administrator only.", components: [new ActionRowBuilder().addComponents(selector)], ephemeral: true });
     }
     if (i.isRoleSelectMenu() && i.customId.startsWith("cfg_roles:")) {
-      if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
+      if (!(await allowed(i, "settings"))) return i.reply({ content: "Settings access required.", ephemeral: true });
       const area = i.customId.split(":")[1];
       db.settings(authorityGuildId).permissions[area] = i.values;
       await db.save();
@@ -235,7 +233,7 @@ client.on("interactionCreate", async i => {
     if (i.isModalSubmit() && i.customId === "rank_modal") {
       if (!allowed(i, "settings")) return i.reply({ content: "Settings access required.", ephemeral: true });
       const id = i.fields.getTextInputValue("role_id").trim(), name = i.fields.getTextInputValue("role_name").trim();
-      const ranks = db.settings(i.guildId).ranks, at = ranks.findIndex(r => String(r.id) === id);
+      const ranks = db.settings(authorityGuildId).ranks, at = ranks.findIndex(r => String(r.id) === id);
       if (at >= 0) ranks[at] = { id, name }; else ranks.push({ id, name });
       await db.save();
       return i.reply({ content: "Saved Roblox role **" + name + "** (" + id + ").", ephemeral: true });
