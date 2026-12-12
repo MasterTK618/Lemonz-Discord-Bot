@@ -14,14 +14,14 @@ module.exports = function registerTickets(client, db, helpers) {
     const map = new Map();
     const put = (id,allow=[],deny=[]) => {
       const item=map.get(id)||{id,allow:[],deny:[]};
-      item.allow=[...new Set([...item.allow,...allow])];
-      item.deny=[...new Set([...item.deny,...deny])];
+      item.allow=[...new Set([...item.allow,...allow])].filter(bit=>!deny.includes(bit));
+      item.deny=[...new Set([...item.deny,...deny])].filter(bit=>!allow.includes(bit));
       map.set(id,item);
     };
     const view=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
     const chat=[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles];
     const seniorRoles=[...new Set([...c.directorRoles,...c.presidentialRoles])];
-    const staffRoles=[...new Set([...c.supportRoles,...c.executiveRoles,...seniorRoles])];
+    const staffRoles=[...new Set([...c.supportRoles,...c.executiveRoles,...seniorRoles,...(t.addedRoles||[]),...(t.removedRoles||[])])];
     put(guild.roles.everyone.id,[],[PermissionFlagsBits.ViewChannel]);
     put(t.ownerId,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
     if(t.claimedBy)put(t.claimedBy,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
@@ -142,7 +142,13 @@ module.exports = function registerTickets(client, db, helpers) {
           if(!m.guild.roles.cache.has(id))return m.channel.send("That role is not in this server.");
           const key=cmd==="remove"?"removedRoles":"addedRoles",opposite=cmd==="remove"?"addedRoles":"removedRoles";
           t[key]=[...new Set([...(t[key]||[]),id])];t[opposite]=(t[opposite]||[]).filter(v=>v!==id);
-          if(cmd==="remove"){await m.guild.members.fetch();for(const member of m.guild.members.cache.values())if(member.roles.cache.has(id)&&member.id!==t.ownerId){t.removedUsers=[...new Set([...(t.removedUsers||[]),member.id])];t.addedUsers=(t.addedUsers||[]).filter(v=>v!==member.id);}}
+          await m.guild.members.fetch();
+          const affected=[...m.guild.members.cache.values()].filter(member=>member.roles.cache.has(id)&&member.id!==t.ownerId&&member.id!==client.user.id);
+          if(cmd==="remove"){
+            for(const member of affected){t.removedUsers=[...new Set([...(t.removedUsers||[]),member.id])];t.addedUsers=(t.addedUsers||[]).filter(v=>v!==member.id);}
+          }else{
+            for(const member of affected){t.removedUsers=(t.removedUsers||[]).filter(v=>v!==member.id);t.addedUsers=(t.addedUsers||[]).filter(v=>v!==member.id);}
+          }
         }else{
           const key=cmd==="remove"?"removedUsers":"addedUsers",opposite=cmd==="remove"?"addedUsers":"removedUsers";
           t[key]=[...new Set([...(t[key]||[]),id])];t[opposite]=(t[opposite]||[]).filter(v=>v!==id);
