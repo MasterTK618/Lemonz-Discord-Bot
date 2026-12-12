@@ -213,7 +213,7 @@ client.on("interactionCreate", async i => {
         const channel=await i.guild.channels.fetch(cfg.channel).catch(()=>null);
         if(!channel?.isTextBased()||!channel.send)return sendReply(i,{components:[embed("Invalid session channel","Choose a text channel in `/settings` → Session settings.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         const body=String(cfg.message||"").replaceAll("{user}","<@"+i.user.id+">").replaceAll("{duration}",String(duration)).replaceAll("{minutes_left}",String(duration));
-        const notice=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## "+(cfg.title||"Shift Notice")+"\\n"+body+"\\n\\n-# Lemonz Utilities"));
+        const notice=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## "+(cfg.title||"Shift Notice")+"\n"+body+"\n\n-# Lemonz Utilities"));
         const sent=await channel.send({components:[notice],flags:MessageFlags.IsComponentsV2,allowedMentions:{users:[i.user.id]}});
         const session={guildId:i.guildId,channelId:channel.id,messageId:sent.id,deleteAt:Date.now()+duration*60000};
         db.raw().sessions=db.raw().sessions||[];db.raw().sessions.push(session);await db.save();scheduleSessionDeletion(session);
@@ -250,7 +250,7 @@ client.on("interactionCreate", async i => {
       if(cmd==="profile"){
         const {found,record:u}=await resolveTarget(i);let rank="Not in the configured group";try{const m=await roblox.membership(found.id);if(m?.role?.name)rank=m.role.name;else if(m?.role?.rank!==undefined)rank="Rank "+m.role.rank;else{const ref=typeof m?.role==="string"?m.role:m?.role?.path;const roleId=ref?String(ref).split("/").pop():null;if(roleId){const roles=await roblox.getGroupRoles();rank=roles.find(r=>r.id===roleId)?.name||rank;}}}catch{}
         const req=db.settings(i.guildId).requirements,weeklyHours=(u.activityMinutes/60).toFixed(1),overallHours=(u.activityMinutesAllTime/60).toFixed(1),goalHours=(req.minutes/60).toFixed(1);
-        const details="**Username:** "+clean(found.username)+"\\n**Rank:** "+clean(rank)+"\\n\\n**Hours this week:** "+weeklyHours+"\\n**Overall Hours:** "+overallHours+"\\n\\n**Shifts this week:** "+u.activitySessions+"\\n**Overall Shifts:** "+u.activitySessionsAllTime+"\\n\\n**Requirement Goals:** "+weeklyHours+"/"+goalHours+" hours";
+        const details="**Username:** "+clean(found.username)+"\n**Rank:** "+clean(rank)+"\n\n**Hours this week:** "+weeklyHours+"\n**Overall Hours:** "+overallHours+"\n\n**Shifts this week:** "+u.activitySessions+"\n**Overall Shifts:** "+u.activitySessionsAllTime+"\n\n**Requirement Goals:** "+weeklyHours+"/"+goalHours+" hours";
         return sendReply(i,{components:[await headshotEmbed("👤 Staff Profile",details,found.id)],flags:MessageFlags.IsComponentsV2});
       }
 
@@ -258,7 +258,7 @@ client.on("interactionCreate", async i => {
         const req=db.settings(i.guildId).requirements;
         const list=db.allUsers().filter(u=>u.activityMinutes||u.activitySessions).sort((a,b)=>b.activityMinutes-a.activityMinutes||b.activitySessions-a.activitySessions).slice(0,12);
         const lines=list.length?list.map(u=>{const discordId=(u.discordIds||[]).find(id=>db.raw().discordLinks[id]===u.robloxId);const passed=u.activityMinutes>=req.minutes;return (passed?"🟢":"🔴")+" | "+(discordId?"<@"+discordId+">":"Not linked")+" - **"+clean(u.username)+"** - "+u.activityMinutes+"/"+req.minutes+" minutes";}):["No activity has been recorded yet."];
-        return sendReply(i,{components:[embed("🏆 Weekly Activity Leaderboard",lines.join("\\n"))],flags:MessageFlags.IsComponentsV2});
+        return sendReply(i,{components:[embed("🏆 Weekly Activity Leaderboard",lines.join("\n"))],flags:MessageFlags.IsComponentsV2});
       }
 
       if (cmd === "activityreport") {
