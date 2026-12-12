@@ -191,7 +191,7 @@ client.on("interactionCreate", async i => {
         const pending = db.raw().pendingLinks[i.user.id];
         if (pending && pending.robloxId === found.id && pending.expiresAt > Date.now()) {
           const verifyButton = new ButtonBuilder().setCustomId("link_verify").setLabel("Check Roblox Bio").setStyle(ButtonStyle.Success);
-          return sendReply(i, { components: [embed("🔐 Verify your Roblox account", "We found **" + found.username + "**. Add this exact emoji code to your Roblox profile's About section, save it, then press **Check Roblox Bio** below.\\n\\n**Your verification code:**\\n**" + pending.code + "**\\n\\n⏳ This code expires in 15 minutes.").addActionRowComponents(new ActionRowBuilder().addComponents(verifyButton))], flags: MessageFlags.IsComponentsV2, ephemeral: true });
+          return sendReply(i, { components: [embed("🔐 Verify your Roblox account", "We found **" + found.username + "**. Add this exact emoji code to your Roblox profile's About section, save it, then press **Check Roblox Bio** below.\n\n**Your verification code:**\n**" + pending.code + "**\n\n⏳ This code expires in 15 minutes.").addActionRowComponents(new ActionRowBuilder().addComponents(verifyButton))], flags: MessageFlags.IsComponentsV2, ephemeral: true });
         }
         const verificationEmojis = ["🍋","🌟","🍀","🍉","🍒","⭐","🎈","🧸","🌈","🍓","🦋","🌻"];
          const code = Array.from(crypto.randomBytes(6), byte => verificationEmojis[byte % verificationEmojis.length]).join(" ");
@@ -313,7 +313,7 @@ client.on("interactionCreate", async i => {
         let notice=db.settings(i.guildId).punishmentMessages?.[type]||"A Lemonz staffing notice has been issued.\n\nReason: {reason}";
         const replacements={"{user}":"<@"+recipient.id+">","{username}":found.username,"{reason}":reason,"{issuer}":i.user.username,"{rank}":"Unchanged","{strike_number}":String(strikeNumber||""),"{date}":issuedAt.toLocaleDateString("en-US"),"{expires}":expiresAt?expiresAt.toLocaleDateString("en-US"):"Does not expire","{appeal_link}":"https://forms.gle/NqVb2jDMGs6WWFoUA"};
         for(const [key,value] of Object.entries(replacements))notice=notice.replaceAll(key,value);
-        const dmText=notice.trim()+"\\n\\n-# Sent by: "+i.user.username+" | Lemonz Utilities";
+        const dmText=notice.trim()+"\n\n-# Sent by: "+i.user.username+" | Lemonz Utilities";
         const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(dmText));
         try{await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2});}catch{throw new Error("The official notice could not be delivered by DM. No punishment or rank change was saved. Ask the user to enable DMs and try again.");}
         const punishment={id:crypto.randomBytes(8).toString("hex"),type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt?expiresAt.toISOString():null,evidenceUrl:evidence?.url||null,evidenceName:evidence?.name||null,discordUserId:recipient.id,username:found.username};
@@ -381,7 +381,7 @@ client.on("interactionCreate", async i => {
       const verified=await roblox.verifyBio(pending.robloxId,pending.code);
       if(!verified){
         const verifyButton=new ButtonBuilder().setCustomId("link_verify").setLabel("Check Roblox Bio").setStyle(ButtonStyle.Success);
-        return sendReply(i,{components:[embed("🔐 Verification not detected yet","I couldn't find the exact code in your Roblox About section. Make sure you saved it, then press **Check Roblox Bio** again.\\n\\n**Code:**\\n**"+pending.code+"**").addActionRowComponents(new ActionRowBuilder().addComponents(verifyButton))],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+        return sendReply(i,{components:[embed("🔐 Verification not detected yet","I couldn't find the exact code in your Roblox About section. Make sure you saved it, then press **Check Roblox Bio** again.\n\n**Code:**\n**"+pending.code+"**").addActionRowComponents(new ActionRowBuilder().addComponents(verifyButton))],flags:MessageFlags.IsComponentsV2,ephemeral:true});
       }
       const record=db.getUser(pending.robloxId,pending.username);
       if(!record.discordIds.includes(i.user.id))record.discordIds.push(i.user.id);
