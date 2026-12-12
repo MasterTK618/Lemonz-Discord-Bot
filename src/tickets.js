@@ -167,7 +167,7 @@ module.exports = function registerTickets(client, db, helpers) {
         if(action==="reopen"){
           if(!isStaff(member,x)&&i.user.id!==t.ownerId)return i.reply({content:"Only the opener or ticket staff can reopen this ticket.",ephemeral:true});
           if(!t.closed)return i.reply({content:"This ticket is already open.",ephemeral:true});
-          t.closed=false;t.reopenedAt=Date.now();await i.channel.permissionOverwrites.set(permissions(i.guild,t,x,!!t.claimedBy));await db.save();await refreshTicketPanel(i.channel,t,x);
+          t.closed=false;t.reopenedAt=Date.now();await i.channel.permissionOverwrites.set(permissions(i.guild,t,x,!!t.claimedBy));await syncTicketName(i.channel,t);await db.save();await refreshTicketPanel(i.channel,t,x);
           return i.reply({content:"Ticket reopened.",ephemeral:true});
         }
         if(action==="delete"){
