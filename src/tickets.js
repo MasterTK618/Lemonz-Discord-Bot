@@ -114,15 +114,15 @@ module.exports = function registerTickets(client, db, helpers) {
       if(!m.guild||m.author.bot||!m.content.startsWith("-"))return;
       const [raw,...args]=m.content.trim().slice(1).split(/\s+/),cmd=(raw||"").toLowerCase(),t=get(m.channel.id),x=cfg(m.guild.id);
       if(["support","supporthelp","rename","add","remove","claim","unclaim","escalate","esclate","close","reopen","delete"].includes(cmd)) await m.delete().catch(()=>{});
-      if(cmd==="supporthelp")return m.reply({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket (e.g. -rename trey)\n-add @user/@role — grant ticket access\n-remove @user/@role — remove ticket access\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen — reopen a closed ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
+      if(cmd==="supporthelp")return m.channel.send({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket (e.g. -rename trey)\n-add @user/@role — grant ticket access\n-remove @user/@role — remove ticket access\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen — reopen a closed ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
       if(cmd==="support"){if(!(await helpers.canManageSettings(m.author.id)))return m.reply("You need Settings access in the main management server.");return m.channel.send(panel(x));}
       if(!t)return;
       if(cmd==="add"||cmd==="remove"){
         if(!isStaff(m.member,x))return m.reply("Only ticket staff can change who has access.");
         const rawTarget=args[0];
         if(!rawTarget)return m.reply("Usage: -"+cmd+" @user or @role");
-        const roleMatch=rawTarget.match(/^<@&(\\d{17,20})>$/);
-        const userMatch=rawTarget.match(/^<@!?(\\d{17,20})>$/);
+        const roleMatch=rawTarget.match(/^<@&(\d{17,20})>$/);
+        const userMatch=rawTarget.match(/^<@!?(\d{17,20})>$/);
         const id=roleMatch?.[1]||userMatch?.[1];
         if(!id)return m.reply("Please mention one user or role.");
         if(id===t.ownerId||id===client.user.id||id===m.guild.roles.everyone.id)return m.reply("The ticket opener, @everyone, and bot access cannot be changed.");
@@ -151,7 +151,7 @@ module.exports = function registerTickets(client, db, helpers) {
       if(i.isButton()&&i.customId.startsWith("ticket_action:")){
         const action=i.customId.split(":")[1],t=get(i.channelId),x=cfg(i.guildId);
         if(!t)return i.reply({content:"This ticket record could not be found.",ephemeral:true});
-        const member=i.member;
+        const member=await i.guild.members.fetch(i.user.id);
         if(action==="claim"){
           if(!isStaff(member,x))return i.reply({content:"You cannot claim tickets.",ephemeral:true});
           if(t.closed)return i.reply({content:"Reopen this ticket before claiming it.",ephemeral:true});
