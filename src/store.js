@@ -7,8 +7,8 @@ const weekKey = () => {
   return d.toISOString().slice(0, 10);
 };
 const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, leaves: {}, settings: {
-  theme: "yellow", requirements: { minutes: 90, sessions: 1 },
-  permissions: { activity: [], ranking: [], punishments: [], settings: [], leave_self: [], leave_others: [], leave_manage: [] },
+  theme: "yellow", requirements: { minutes: 90 },
+  permissions: { activity: [], ranking: [], punishments: [], settings: [], leave_self: [], leave_others: [], leave_manage: [], session_host: [] },
   ranks: [], logChannels: { activity: null, ranking: null, punishments: null },
   punishmentMessages: {
     warn: "# 🍋 Reminder\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has *formally issued* you a **Reminder**. With this no further punishment will be issued and this is unappealable. Below will be the listed reason for this reminder.\n\n> **Reason:** {reason}\n\nWe hope that you may improve from this situation and do better as a whole. If you have any questions please feel free to contact a member of Staffing.\n-# This is your only warning, furthermore you will receive a strike for your next punishment. This reminder will expire in 14 days, on **{expires}**.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*",
@@ -16,6 +16,7 @@ const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discord
     demotion: "# 🍋 Demotion Notice\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has issued you a **Demotion**.\n\n> **Reason:** {reason}\n> **New Rank:** {rank}\n\nIf you have questions or wish to appeal, please contact a member of Staffing.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*",
     termination: "# 🍋 Termination Notice\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has formally issued you a **Termination** from the staff team.\n\n> **Reason:** {reason}\n\nIf you have questions or wish to appeal, please contact a member of Staffing.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*"
   },
+  session: { channel: null, title: "Shift Notice", message: "Greetings Lemonz! {user}’s shift is now commencing in the juice bar! Join the main game for a chance of a promotion; maybe some games will be held too.\n\n-# Promotions are not guaranteed to happen, and all shifts will contribute to activity!\n\n**This shift will end in {duration} minutes.**" },
   teams: { management: [], coordinators: [], executives: [] }
 }, guildSettings: {}});
 let db = defaults();
@@ -24,9 +25,10 @@ function load() {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (!fs.existsSync(file)) return save();
   const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-  db = { ...defaults(), ...parsed, discordPunishments: parsed.discordPunishments || {}, leaves: parsed.leaves || {} };
+  db = { ...defaults(), ...parsed, discordPunishments: parsed.discordPunishments || {}, leaves: parsed.leaves || {}, sessions: parsed.sessions || [] };
   db.settings = { ...defaults().settings, ...(parsed.settings || {}) };
   db.settings.permissions = { ...defaults().settings.permissions, ...((parsed.settings || {}).permissions || {}) };
+  delete db.settings.requirements.sessions;
 }
 function settings(guildId) {
   const base = defaults().settings;
@@ -38,6 +40,8 @@ function settings(guildId) {
   current.teams = { ...base.teams, ...(current.teams || {}) };
   current.logChannels = { ...base.logChannels, ...(current.logChannels || {}) };
   current.punishmentMessages = { ...base.punishmentMessages, ...(current.punishmentMessages || {}) };
+  current.session = { ...base.session, ...(current.session || {}) };
+  delete current.requirements.sessions;
   const oldTemplates = { warn: "A staff warning has been recorded.\\nReason: {reason}", strike: "A staff strike has been recorded.\\nReason: {reason}", demotion: "A staff demotion has been recorded.\\nReason: {reason}", termination: "Your staff role has been terminated.\\nReason: {reason}" };
   for (const key of Object.keys(oldTemplates)) if (current.punishmentMessages[key] === oldTemplates[key]) current.punishmentMessages[key] = base.punishmentMessages[key];
   const previousDefaults = { warn: "# 🍋 Reminder\\n\\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has formally issued you a **Reminder**. No further punishment is being issued at this time. This reminder is not appealable.\\n\\n> **Reason:** {reason}\\n\\nWe hope you take this opportunity to improve. If you have questions, please contact a member of Staffing.\\n\\n-# This is your only reminder. Your next punishment will result in a strike. This reminder expires on **{expires}**.\\n\\n**Signed,**\\n{issuer}\\n*Lemonz Staffing*", strike: "# 🍋 Strike Notice\\n\\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has issued you a **Strike**. Lemonz has standards for all staff to follow; please refer to your handbook if you have questions.\\n\\n> **Reason:** {reason}\\n> **Strike:** {strike_number}/2\\n> -# Lemonz follows a two-strike policy. Any further punishment may result in more serious action regarding your staffing.\\n\\nWe hope you take this opportunity to improve. If you have questions or wish to appeal, please use the form below.\\n\\n**Appeal Form:** [Click Here!](https://forms.gle/NqVb2jDMGs6WWFoUA)\\n\\n**Signed,**\\n{issuer}\\n*Lemonz Staffing*" };
