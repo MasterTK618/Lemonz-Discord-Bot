@@ -6,7 +6,7 @@ const weekKey = () => {
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 };
-const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, leaves: {}, settings: {
+const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, leaves: {}, sessions: [], settings: {
   theme: "yellow", requirements: { minutes: 90 },
   permissions: { activity: [], ranking: [], punishments: [], settings: [], leave_self: [], leave_others: [], leave_manage: [], session_host: [] },
   ranks: [], logChannels: { activity: null, ranking: null, punishments: null },
