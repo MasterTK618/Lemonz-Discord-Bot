@@ -6,7 +6,7 @@ const weekKey = () => {
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 };
-const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, leaves: {}, sessions: [], settings: {
+const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, leaves: {}, sessions: [], tickets: {}, settings: {
   theme: "yellow", requirements: { minutes: 90 },
   permissions: { activity: [], ranking: [], punishments: [], settings: [], leave_self: [], leave_others: [], leave_manage: [], session_host: [] },
   ranks: [], logChannels: { activity: null, ranking: null, punishments: null, sessions: null },
@@ -17,7 +17,8 @@ const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discord
     termination: "# 🍋 Termination Notice\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has formally issued you a **Termination** from the staff team.\n\n> **Reason:** {reason}\n\nIf you have questions or wish to appeal, please contact a member of Staffing.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*"
   },
   session: { channel: null, title: "Shift Notice", message: "Greetings Lemonz! {user}’s shift is now commencing in the juice bar! Join the main game for a chance of a promotion; maybe some games will be held too.\n\n-# Promotions are not guaranteed to happen, and all shifts will contribute to activity!\n\n**This shift will end in {duration} minutes.**" },
-  teams: { management: [], coordinators: [], executives: [] }
+  teams: { management: [], coordinators: [], executives: [] },
+  tickets: { nextNumber: 1, supportRoles: [], directorRoles: [], presidentialRoles: [], executiveRoles: [], pings: { general: [], relations: [], staffing: [] }, categories: { general: null, relations: null, staffing: null }, transcriptChannel: null, panelTitle: "Contact Information", panelMessage: "🍋 Lemonz features a variety of support systems. Choose the ticket type below. Please be patient while our team reviews your request.", ticketMessages: { general: "🌿 **General Support**\\nIf you have general inquiries about Lemonz or are experiencing issues at the restaurant, open a ticket here.", relations: "🤝 **Relations Inquiries**\\nContact our Relations Department about affiliations, partnerships, or alliance-related questions.", staffing: "🍋 **Staffing Tickets**\\nContact Staff Management to report staff concerns, rule breakers, or other staffing issues." } }
 }, guildSettings: {}});
 let db = defaults();
 let queue = Promise.resolve();
@@ -41,6 +42,10 @@ function settings(guildId) {
   current.logChannels = { ...base.logChannels, ...(current.logChannels || {}) };
   current.punishmentMessages = { ...base.punishmentMessages, ...(current.punishmentMessages || {}) };
   current.session = { ...base.session, ...(current.session || {}) };
+  current.tickets = { ...base.tickets, ...(current.tickets || {}) };
+  current.tickets.pings = { ...base.tickets.pings, ...(current.tickets.pings || {}) };
+  current.tickets.categories = { ...base.tickets.categories, ...(current.tickets.categories || {}) };
+  current.tickets.ticketMessages = { ...base.tickets.ticketMessages, ...(current.tickets.ticketMessages || {}) };
   delete current.requirements.sessions;
   const oldTemplates = { warn: "A staff warning has been recorded.\\nReason: {reason}", strike: "A staff strike has been recorded.\\nReason: {reason}", demotion: "A staff demotion has been recorded.\\nReason: {reason}", termination: "Your staff role has been terminated.\\nReason: {reason}" };
   for (const key of Object.keys(oldTemplates)) if (current.punishmentMessages[key] === oldTemplates[key]) current.punishmentMessages[key] = base.punishmentMessages[key];
