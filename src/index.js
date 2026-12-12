@@ -66,6 +66,7 @@ const commands = [
   ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
   new SlashCommandBuilder().setName("punish").setDescription("Issue a staff punishment").addStringOption(o=>o.setName("type").setDescription("Punishment type").setRequired(true).addChoices({name:"Reminder",value:"warn"},{name:"Strike",value:"strike"},{name:"Demotion",value:"demotion"},{name:"Termination",value:"termination"})).addStringOption(o=>o.setName("reason").setDescription("Reason").setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).addBooleanOption(o=>o.setName("change_rank").setDescription("True changes their rank; False only records it").setRequired(false)).addStringOption(o=>o.setName("rank").setDescription("Rank to assign when change_rank is True").setAutocomplete(true).setRequired(false)).toJSON(),
   new SlashCommandBuilder().setName("history").setDescription("View a member punishment history").addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
+  targetOptions(new SlashCommandBuilder().setName("remove-punishment").setDescription("Remove one or more punishments from a member").addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true))).toJSON(),
   new SlashCommandBuilder().setName("help").setDescription("View Lemonz bot commands and instructions").toJSON(),
   new SlashCommandBuilder().setName("settings").setDescription("Open Lemonz settings").toJSON()
 ];
@@ -140,6 +141,7 @@ client.on("interactionCreate", async i => {
           "**Punishments**",
           "`/punish` — Issue a reminder, strike, demotion, or termination. Select a Discord user to receive the notice by DM.",
           "`/history` — View a member\u2019s punishment history.",
+          "`/remove-punishment` — Select and remove one or more punishments from a member.",
           "",
           "**Settings**",
           "`/settings` — Configure permissions, requirements, teams, log channels, and punishment DM messages.",
@@ -251,13 +253,44 @@ client.on("interactionCreate", async i => {
         const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(dmText));
         try{await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2});}catch{throw new Error("The official notice could not be delivered by DM. No punishment or rank change was saved. Ask the user to enable DMs and try again.");}
         if(selected){await roblox.assignRole(found.id,rankId);if(record)record.rankHistory.push({action:type,roleId:rankId,rankName:selected.name,by:i.user.id,at:issuedAt.toISOString()});}
-        const punishment={type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt?expiresAt.toISOString():null,rankChanged:Boolean(selected),newRankName:selected?.name||null,discordUserId:recipient.id,username:found.username};
+        const punishment={id:crypto.randomBytes(8).toString("hex"),type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt?expiresAt.toISOString():null,rankChanged:Boolean(selected),newRankName:selected?.name||null,discordUserId:recipient.id,username:found.username};
         if(record){record.punishments.push(punishment);if(type==="strike")record.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:issuedAt.toISOString(),expiresAt:expiresAt.getTime()});}
         else db.raw().discordPunishments[recipient.id]=[...discordEntries,punishment];
         await db.save();
         const e=embed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>"+(expiresTimestamp?"\nExpires: <t:"+expiresTimestamp+":F>":"")+"\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **Delivered**\nIssued by: <@"+i.user.id+">");
         await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
-      }      if(cmd==="history"){
+      }
+      if(cmd==="remove-punishment"){
+        if(!(await gate(i,"punishments")))return;
+        const targetInput=i.options.getString("user").trim(),mentionMatch=targetInput.match(/^<@!?(\\d{17,20})>$/);
+        let found,record=null,recipientId=null,entries=[];
+        if(mentionMatch){
+          const discordUser=await client.users.fetch(mentionMatch[1]).catch(()=>null);
+          if(!discordUser)throw new Error("I could not find that Discord user.");
+          recipientId=discordUser.id;
+          const linkedId=db.raw().discordLinks[discordUser.id];
+          record=linkedId?db.allUsers().find(u=>u.robloxId===String(linkedId))||null:null;
+          found={id:linkedId||null,username:record?.username||discordUser.username};
+          entries=db.raw().discordPunishments[discordUser.id]||[];
+        }else{
+          found=await roblox.lookupUser(targetInput);
+          record=db.allUsers().find(u=>u.robloxId===String(found.id))||null;
+          if(record)entries=record.punishments||[];
+          recipientId=(record?.discordIds||[]).find(id=>db.raw().discordLinks[id]===found.id)||null;
+          if(!record)throw new Error("No punishment history was found for that Roblox account.");
+        }
+        if(record){
+          for(const strike of (record.strikes||[])){
+            if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});
+          }
+        }
+        if(!entries.length)return sendReply(i,{components:[embed("No punishments found","There are no recorded punishments for **"+clean(found.username)+"**.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+        for(const [index,p] of entries.entries())if(!p.id)p.id=crypto.createHash("sha256").update(String(p.at)+"|"+String(p.type)+"|"+String(p.reason)+"|"+index).digest("hex").slice(0,16);
+        await db.save();
+        const menu=new StringSelectMenuBuilder().setCustomId("remove_punishments:"+ (record?"r:"+record.robloxId:"d:"+recipientId)).setPlaceholder("Select punishments to remove").setMinValues(1).setMaxValues(Math.min(25,entries.length)).addOptions(entries.slice(0,25).map((p,index)=>({label:(p.type||"Punishment").toUpperCase().slice(0,35)+" — "+String(p.reason||"No reason").slice(0,55),description:"Issued "+(p.at?new Date(p.at).toLocaleDateString("en-US"):"date unknown"),value:p.id})));
+        return sendReply(i,{components:[embed("Remove punishments — "+clean(found.username),"Select one or more records below. Removing a strike also removes it from the active strike count. This action cannot be undone.") .addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      }
+      if(cmd==="history"){
         if(!(await gate(i,"punishments")))return;
         const targetInput=i.options.getString("user").trim();
         const mentionMatch=targetInput.match(/^<@!?(\d{17,20})>$/);
@@ -274,6 +307,32 @@ client.on("interactionCreate", async i => {
       }
     }
 
+    if(i.isStringSelectMenu()&&i.customId.startsWith("remove_punishments:")){
+      await i.deferReply({ephemeral:true});
+      if(!(await gate(i,"punishments")))return;
+      const target=i.customId.slice("remove_punishments:".length),[kind,key]=target.split(":");
+      let entries,record=null;
+      if(kind==="r"){
+        record=db.allUsers().find(u=>u.robloxId===key);
+        if(!record)throw new Error("The Roblox punishment record could not be found.");
+        entries=record.punishments||[];
+        for(const strike of (record.strikes||[]))if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});
+      }else if(kind==="d"){
+        if(!/^\\d{17,20}$/.test(key))throw new Error("Invalid Discord user reference.");
+        entries=db.raw().discordPunishments[key]||[];
+      }else throw new Error("Invalid punishment selection.");
+      const chosen=new Set(i.values),removed=entries.filter(p=>chosen.has(p.id));
+      if(!removed.length)throw new Error("Those punishment records could not be found. Run the command again.");
+      if(kind==="r"){
+        const removedStrikes=removed.filter(p=>p.type==="strike");
+        record.punishments=(record.punishments||[]).filter(p=>!chosen.has(p.id));
+        for(const strike of removedStrikes)record.strikes=(record.strikes||[]).filter(x=>!(x.type==="strike"&&x.id===strike.id)&&!(x.reason===strike.reason&&x.at===strike.at));
+      }else db.raw().discordPunishments[key]=entries.filter(p=>!chosen.has(p.id));
+      await db.save();
+      const e=embed("Punishments removed","Removed **"+removed.length+"** punishment record(s) from **"+clean(record?.username||"Discord user")+"**.\n\n"+removed.map(p=>"• "+clean(p.type||"Punishment")+" — "+clean(p.reason||"No reason")).join("\n")+"\n\nBy: <@"+i.user.id+">");
+      await log(i.guild,"punishments",e);
+      return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
+    }
     if (i.isStringSelectMenu() && i.customId === "cfg_area") {
       await i.deferReply({ ephemeral: true });
       if (i.guildId !== authorityGuildId) return sendReply(i, { content: "Permission roles must be configured from the main management server (Server 1).", ephemeral: true });
