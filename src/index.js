@@ -12,7 +12,7 @@ const roblox = require("./roblox");
 const YELLOW = 0xF5D66F;
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
 
-const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Management"));
+const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Utilities"));
 const clean = s => String(s || "").replace(/[<>@]/g, "");
 const tracked = q => db.allUsers().find(u => u.robloxId === String(q).toLowerCase() || u.username.toLowerCase() === String(q).toLowerCase());
 const authorityGuildId = process.env.DISCORD_GUILD_ID_1;
@@ -244,7 +244,10 @@ client.on("interactionCreate", async i => {
         let notice=db.settings(i.guildId).punishmentMessages?.[type]||"A Lemonz staffing notice has been issued.\n\nReason: {reason}";
         const replacements={"{user}":"<@"+recipient.id+">","{username}":found.username,"{reason}":reason,"{issuer}":i.user.username,"{rank}":selected?.name||"Unchanged","{strike_number}":String(strikeNumber||""),"{date}":issuedAt.toLocaleDateString("en-US"),"{expires}":expiresAt?expiresAt.toLocaleDateString("en-US"):"Does not expire","{appeal_link}":"https://forms.gle/NqVb2jDMGs6WWFoUA"};
         for(const [key,value] of Object.entries(replacements))notice=notice.replaceAll(key,value);
-        const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(notice));
+        const noticeLines=notice.split("\\n"),noticeTitle=(noticeLines.shift()||"🍋 Lemonz Notice").replace(/^#+\\s*/,"");
+        const noticeBody=noticeLines.filter(line=>!line.includes("**Reason:**")&&!line.includes("**Strike:**")&&!line.includes("expire")&&!line.includes("expires")&&!line.includes("Appeal Form:")&&!line.includes("Click Here!")).join("\\n").trim();
+        const dmText="## "+noticeTitle+"\\n"+noticeBody+"\\n\\n**Reason**\\n"+reason+"\\n\\n**Expiration Date**\\n"+(expiresAt?expiresAt.toLocaleDateString("en-US",{year:"numeric",month:"long",day:"numeric"}):"Does not expire")+(type==="strike"?"\\n\\n**Strike:** "+strikeNumber+"/2":"")+"\\n\\n-# Sent by: "+i.user.username+" | Lemonz Utilities";
+        const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(dmText));
         try{await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2});}catch{throw new Error("The official notice could not be delivered by DM. No punishment or rank change was saved. Ask the user to enable DMs and try again.");}
         if(selected){await roblox.assignRole(found.id,rankId);if(record)record.rankHistory.push({action:type,roleId:rankId,rankName:selected.name,by:i.user.id,at:issuedAt.toISOString()});}
         const punishment={type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt?expiresAt.toISOString():null,rankChanged:Boolean(selected),newRankName:selected?.name||null,discordUserId:recipient.id,username:found.username};
