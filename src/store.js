@@ -6,9 +6,9 @@ const weekKey = () => {
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 };
-const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, settings: {
+const defaults = () => ({ users: {}, discordLinks: {}, pendingLinks: {}, discordPunishments: {}, leaves: {}, settings: {
   theme: "yellow", requirements: { minutes: 90, sessions: 1 },
-  permissions: { activity: [], ranking: [], punishments: [], settings: [] },
+  permissions: { activity: [], ranking: [], punishments: [], settings: [], leave_self: [], leave_others: [], leave_manage: [] },
   ranks: [], logChannels: { activity: null, ranking: null, punishments: null },
   punishmentMessages: {
     warn: "# 🍋 Reminder\n\n**Dear {user},** we regret to inform you that the Lemonz Staffing Department has *formally issued* you a **Reminder**. With this no further punishment will be issued and this is unappealable. Below will be the listed reason for this reminder.\n\n> **Reason:** {reason}\n\nWe hope that you may improve from this situation and do better as a whole. If you have any questions please feel free to contact a member of Staffing.\n-# This is your only warning, furthermore you will receive a strike for your next punishment. This reminder will expire in 14 days, on **{expires}**.\n\n**Signed,**\n{issuer}\n*Lemonz Staffing*",
@@ -24,7 +24,7 @@ function load() {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (!fs.existsSync(file)) return save();
   const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-  db = { ...defaults(), ...parsed, discordPunishments: parsed.discordPunishments || {} };
+  db = { ...defaults(), ...parsed, discordPunishments: parsed.discordPunishments || {}, leaves: parsed.leaves || {} };
   db.settings = { ...defaults().settings, ...(parsed.settings || {}) };
   db.settings.permissions = { ...defaults().settings.permissions, ...((parsed.settings || {}).permissions || {}) };
 }
