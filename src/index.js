@@ -220,7 +220,7 @@ client.on("interactionCreate", async i => {
         if(cmd==="activity"&&!(await gate(i,"activity")))return;
         const {found,record:u}=await resolveTarget(i);let rank="Not in the configured group";try{const m=await roblox.membership(found.id);if(m?.role?.name)rank=m.role.name;else if(m?.role?.rank!==undefined)rank="Rank "+m.role.rank;else{const ref=typeof m?.role==="string"?m.role:m?.role?.path;const roleId=ref?String(ref).split("/").pop():null;if(roleId){const roles=await roblox.getGroupRoles();rank=roles.find(r=>r.id===roleId)?.name||rank;}}}catch{}
         let team="Unassigned";const g=await client.guilds.fetch(authorityGuildId).catch(()=>null);if(g)for(const [key,ids]of Object.entries(db.settings(authorityGuildId).teams||{}))for(const id of u.discordIds||[]){const m=await g.members.fetch(id).catch(()=>null);if(m?.roles.cache.some(r=>ids.includes(r.id)))team=key[0].toUpperCase()+key.slice(1);}
-        return sendReply(i,{components:[embed((cmd==="profile"?"👤 Profile — ":"📊 Activity — ")+clean(found.username),"**Team:** "+team+"\n**Rank:** "+clean(rank)+"\n**Shifts this week:** "+u.activitySessions+"\n**Minutes this week:** "+u.activityMinutes+"\n**Overall minutes:** "+u.activityMinutesAllTime)],flags:MessageFlags.IsComponentsV2});
+        return sendReply(i,{components:[await headshotEmbed((cmd==="profile"?"👤 Profile — ":"📊 Activity — ")+clean(found.username),"**Team:** "+team+"\n**Rank:** "+clean(rank)+"\n**Shifts this week:** "+u.activitySessions+"\n**Minutes this week:** "+u.activityMinutes+"\n**Overall minutes:** "+u.activityMinutesAllTime,found.id)],flags:MessageFlags.IsComponentsV2});
       }
       if (cmd === "leaderboard") {
         const list = db.allUsers().filter(u => u.activityMinutes || u.activitySessions)
