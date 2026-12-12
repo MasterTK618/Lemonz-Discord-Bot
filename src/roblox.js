@@ -11,6 +11,16 @@ async function getProfile(id) {
   if (!r.ok) throw new Error("Could not load Roblox profile.");
   return r.json();
 }
+async function getGroupRank(userId) {
+  const groupId = String(process.env.ROBLOX_GROUP_ID || "");
+  if (!groupId) throw new Error("Configure ROBLOX_GROUP_ID first.");
+  const r = await fetch("https://groups.roblox.com/v2/users/" + encodeURIComponent(userId) + "/groups/roles");
+  if (!r.ok) throw new Error("Could not load Roblox group rank (" + r.status + ").");
+  const body = await r.json();
+  const membership = (body.data || []).find(x => String(x.group?.id) === groupId);
+  if (!membership?.role) return null;
+  return { name: membership.role.name, rank: membership.role.rank };
+}
 async function getHeadshot(id) {
   if (!id) return null;
   const url = "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=" + encodeURIComponent(id) + "&size=150x150&format=Png&isCircular=true";
@@ -56,4 +66,4 @@ async function assignRole(userId, roleId) {
   if (!r.ok) throw new Error("Roblox role assignment failed (" + r.status + "): " + (await r.text()).slice(0, 200));
   return r.json();
 }
-module.exports = { lookupUser, getProfile, getHeadshot, verifyBio, getGroupRoles, assignRole };
+module.exports = { lookupUser, getProfile, getGroupRank, getHeadshot, verifyBio, getGroupRoles, assignRole };
