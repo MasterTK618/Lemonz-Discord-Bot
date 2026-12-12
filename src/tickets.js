@@ -24,8 +24,9 @@ module.exports = function registerTickets(client, db, helpers) {
     const allStaff=[...new Set([...c.supportRoles,...c.executiveRoles,...c.directorRoles,...c.presidentialRoles])];
     for(const id of allStaff){
       const senior=c.directorRoles.includes(id)||c.presidentialRoles.includes(id);
+      const hiddenByEscalation=t.escalated&&c.executiveRoles.includes(id)&&!senior;
       const mayChat=!t.closed&&(!claimed||!t.claimedBy||senior);
-      put(id,view,mayChat?[]:chat);
+      put(id,hiddenByEscalation?[]:view,hiddenByEscalation?[PermissionFlagsBits.ViewChannel]:mayChat?[]:chat);
     }
     put(client.user.id,[...view,...chat,PermissionFlagsBits.ManageChannels]);
     return [...map.values()];
@@ -50,7 +51,7 @@ module.exports = function registerTickets(client, db, helpers) {
   };
   const panel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Select a ticket category").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji,description:descriptions[v].slice(0,100)})));
-    const card=embed("🎟️ Lemonz Tickets","Welcome to Lemonz Support!\n\nOur support system is here to help you with questions, concerns, and affiliate or staffing matters. Please choose the category that best matches your inquiry. Submit only one ticket per issue and be respectful of our team’s time.\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+descriptions[v]).join("\n\n")+"\n\n-# Select a category below to create a private ticket. A team member will respond as soon as possible.");
+    const card=embed(x.panelTitle||"🎟️ Tickets",(x.panelMessage||"Welcome to Lemonz Support!\n\nOur support system is here to help with questions, concerns, and affiliate or staffing matters. Choose the category that best matches your inquiry. Please be patient while our team reviews your request.")+"\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+(x.ticketMessages[v]||descriptions[v])).join("\n\n")+"\n\n-# Select a category below to create a private ticket.");
     card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl).setDescription("Lemonz Support banner")));
     return {components:[card.addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
   };
@@ -63,7 +64,7 @@ module.exports = function registerTickets(client, db, helpers) {
   const ticketWelcome = (t,x,item) => {
     const state=t.closed?"🔒 **This ticket is closed.** Use Reopen if further discussion is needed.":"🟢 **This ticket is open.** Please explain your inquiry below.";
     const claimLine=t.claimedBy?"\n\n**Claimed by:** <@"+t.claimedBy+">":"";
-    const card=embed(item.emoji+" "+item.label,"Hello <@"+t.ownerId+">! Thank you for contacting Lemonz Support.\n\n"+descriptions[t.kind]+"\n\n**Please remember:**\n• Explain your inquiry clearly and include relevant details.\n• Attach screenshots or evidence when helpful.\n• Be patient while our team reviews your ticket.\n\n"+state+claimLine+"\n\n-# Lemonz Utilities · Support Department");
+    const card=embed(item.emoji+" "+item.label,"Hello <@"+t.ownerId+">! Thank you for contacting Lemonz Support.\n\n"+(x.ticketMessages[t.kind]||descriptions[t.kind])+"\n\n**Please remember:**\n• Explain your inquiry clearly and include relevant details.\n• Attach screenshots or evidence when helpful.\n• Be patient while our team reviews your ticket.\n\n"+state+claimLine+"\n\n-# Lemonz Utilities · Support Department");
     card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl).setDescription("Lemonz Support")));
     return {components:[card.addActionRowComponents(ticketControls(t,x))],flags:MessageFlags.IsComponentsV2};
   };
