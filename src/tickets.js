@@ -16,18 +16,18 @@ module.exports = function registerTickets(client, db, helpers) {
       item.deny=[...new Set([...item.deny,...deny])];
       map.set(id,item);
     };
+    const view=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
+    const chat=[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles];
     put(guild.roles.everyone.id,[],[PermissionFlagsBits.ViewChannel]);
-    const userAllow=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
-    const userDeny=t.closed?[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles]:[];
-    if(!t.closed)userAllow.push(PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles);
-    put(t.ownerId,userAllow,userDeny);
-    if(claimed&&t.claimedBy)put(t.claimedBy,userAllow,userDeny);
-    const visible=claimed?[...c.directorRoles,...c.presidentialRoles]:[...c.supportRoles,...c.directorRoles,...c.presidentialRoles,...(t.escalated?[]:c.executiveRoles)];
-    const roleAllow=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
-    const roleDeny=t.closed?[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles]:[];
-    if(!t.closed)roleAllow.push(PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles);
-    for(const id of new Set(visible))put(id,roleAllow,roleDeny);
-    put(client.user.id,[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.AttachFiles]);
+    put(t.ownerId,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
+    if(t.claimedBy)put(t.claimedBy,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
+    const allStaff=[...new Set([...c.supportRoles,...c.executiveRoles,...c.directorRoles,...c.presidentialRoles])];
+    for(const id of allStaff){
+      const senior=c.directorRoles.includes(id)||c.presidentialRoles.includes(id);
+      const mayChat=!t.closed&&(!claimed||!t.claimedBy||senior);
+      put(id,view,mayChat?[]:chat);
+    }
+    put(client.user.id,[...view,...chat,PermissionFlagsBits.ManageChannels]);
     return [...map.values()];
   };
   const makeTranscript = async channel => {
@@ -42,11 +42,28 @@ module.exports = function registerTickets(client, db, helpers) {
     else if(action==="deleted") throw new Error("Set a transcript archive channel in /settings → Ticket settings before deleting tickets. The channel has not been deleted.");
     else await channel.send({content:"Transcript generated. Set a transcript channel in /settings → Ticket settings to archive it separately.",files:[file]});
   };
+  const bannerUrl="https://cdn.discordapp.com/attachments/1581110223278440588/1581360100101328946/lemonz_support.png";
+  const descriptions={
+    general:"Have a question about Lemonz, need help at the restaurant, or experiencing an issue? Open a General Support ticket and our team will be happy to assist. Please provide as much detail as possible and allow our staff time to respond.",
+    relations:"Interested in partnering with Lemonz, have an affiliate question, or need assistance with an existing alliance? Open a Relations ticket to speak with our Relations team.",
+    staffing:"Need to report a staff concern, rule violation, exploiter, or possible staff misconduct? Open a Staffing ticket and provide clear details and any relevant evidence. Reports are handled privately."
+  };
   const panel = x => {
-    const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Choose the type of support you need").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji})));
-    const card=embed(x.panelTitle||"Contact Information",(x.panelMessage||"🍋 Lemonz features a variety of support systems. Choose the type of support you need below.")+"\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+x.ticketMessages[v]).join("\n\n"));
-    card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL("https://cdn.discordapp.com/attachments/1581110223278440588/1581360100101328946/lemonz_support.png").setDescription("Lemonz Utilities Support")));
+    const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Select a ticket category").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji,description:descriptions[v].slice(0,100)})));
+    const card=embed("🎟️ Lemonz Tickets","Welcome to Lemonz Support!\n\nOur support system is here to help you with questions, concerns, and affiliate or staffing matters. Please choose the category that best matches your inquiry. Submit only one ticket per issue and be respectful of our team’s time.\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+descriptions[v]).join("\n\n")+"\n\n-# Select a category below to create a private ticket. A team member will respond as soon as possible.");
+    card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl).setDescription("Lemonz Support banner")));
     return {components:[card.addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
+  };
+  const ticketControls = (t,x) => {
+    const claim=new ButtonBuilder().setCustomId("ticket_action:claim").setLabel(t.claimedBy?"Claimed":"Claim").setEmoji("🔒").setStyle(ButtonStyle.Primary).setDisabled(!!t.claimedBy||t.closed);
+    const close=new ButtonBuilder().setCustomId(t.closed?"ticket_action:reopen":"ticket_action:close").setLabel(t.closed?"Reopen":"Close").setEmoji(t.closed?"🔓":"🔒").setStyle(t.closed?ButtonStyle.Success:ButtonStyle.Secondary);
+    const del=new ButtonBuilder().setCustomId("ticket_action:delete").setLabel("Delete").setEmoji("🗑️").setStyle(ButtonStyle.Danger);
+    return new ActionRowBuilder().addComponents(claim,close,del);
+  };
+  const ticketWelcome = (t,x,item) => {
+    const card=embed(item.emoji+" "+item.label,"Hello <@"+t.ownerId+">! Your ticket has been created.\n\n"+descriptions[t.kind]+"\n\n**What happens next?**\n• Please explain your inquiry clearly.\n• Attach screenshots or other relevant evidence if needed.\n• A member of the appropriate team will respond when available.\n\n-# Please keep all discussion in this channel. Our team appreciates your patience.");
+    card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl).setDescription("Lemonz Support")));
+    return {components:[card.addActionRowComponents(ticketControls(t,x))],flags:MessageFlags.IsComponentsV2};
   };
   const settingsPanel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("ticket_cfg_select").setPlaceholder("Select what you want to configure").addOptions(
@@ -101,7 +118,7 @@ module.exports = function registerTickets(client, db, helpers) {
         const channel=await i.guild.channels.create({name:"ticket-"+number,type:ChannelType.GuildText,...(parent?.type===ChannelType.GuildCategory?{parent:parent.id}:{}),permissionOverwrites:overwrites,topic:item.label+" | Opened by "+i.user.tag+" ("+i.user.id+")"});
         const t={guildId:i.guildId,ownerId:i.user.id,kind,number,openedAt:Date.now(),claimedBy:null,escalated:false,closed:false,deleted:false};records()[channel.id]=t;await db.save();
         const pings=x.pings[kind]||[];await channel.send({content:"<@"+i.user.id+"> "+pings.map(id=>"<@&"+id+">").join(" "),allowedMentions:{users:[i.user.id],roles:pings}});
-        await channel.send({components:[embed(item.emoji+" "+item.label,x.ticketMessages[kind]+"\n\nPlease explain your inquiry and include any relevant details. A member of our team will assist you as soon as possible.")],flags:MessageFlags.IsComponentsV2});
+        await channel.send(ticketWelcome(t,x,item));
         return i.editReply("Your ticket has been created: <#"+channel.id+">.");
       }
       if(i.isButton()&&i.customId==="cfg_tickets"){if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});return i.reply({...settingsPanel(cfg(i.guildId)),ephemeral:true});}
