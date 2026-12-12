@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, ContainerBuilder, TextDisplayBuilder, MessageFlags,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, SectionBuilder, ThumbnailBuilder,
-  RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType,
+  RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, MediaGalleryBuilder, MediaGalleryItemBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits
 } = require("discord.js");
 const db = require("./store");
@@ -315,12 +315,14 @@ client.on("interactionCreate", async i => {
         for(const [key,value] of Object.entries(replacements))notice=notice.replaceAll(key,value);
         const dmText=notice.trim()+"\n\n-# Sent by: "+i.user.username+" | Lemonz Utilities";
         const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(dmText));
+        if(evidence)dm.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(evidence.url).setDescription("Punishment evidence")));
         try{await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2});}catch{throw new Error("The official notice could not be delivered by DM. No punishment or rank change was saved. Ask the user to enable DMs and try again.");}
         const punishment={id:crypto.randomBytes(8).toString("hex"),type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt?expiresAt.toISOString():null,evidenceUrl:evidence?.url||null,evidenceName:evidence?.name||null,discordUserId:recipient.id,username:found.username};
         if(record){record.punishments.push(punishment);if(type==="strike")record.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:issuedAt.toISOString(),expiresAt:expiresAt.getTime()});}
         else db.raw().discordPunishments[recipient.id]=[...discordEntries,punishment];
         await db.save();
-        const e=await headshotEmbed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>"+(expiresTimestamp?"\nExpires: <t:"+expiresTimestamp+":F>":"")+(evidence?"\nEvidence: [View attached image]("+evidence.url+")":"\nEvidence: **Not provided**")+"\nDM: **Delivered**\nIssued by: <@"+i.user.id+">",found.id);
+        const e=await headshotEmbed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>"+(expiresTimestamp?"\nExpires: <t:"+expiresTimestamp+":F>":"")+(evidence?"\nEvidence: **Attached below**":"\nEvidence: **Not provided**")+"\nDM: **Delivered**\nIssued by: <@"+i.user.id+">",found.id);
+        if(evidence)e.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(evidence.url).setDescription("Punishment evidence")));
         await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
       if(cmd==="remove-punishment"){
