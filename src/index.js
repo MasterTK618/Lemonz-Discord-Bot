@@ -244,7 +244,7 @@ client.on("interactionCreate", async i => {
         let notice=db.settings(i.guildId).punishmentMessages?.[type]||"A Lemonz staffing notice has been issued.\n\nReason: {reason}";
         const replacements={"{user}":"<@"+recipient.id+">","{username}":found.username,"{reason}":reason,"{issuer}":i.user.username,"{rank}":selected?.name||"Unchanged","{strike_number}":String(strikeNumber||""),"{date}":issuedAt.toLocaleDateString("en-US"),"{expires}":expiresAt?expiresAt.toLocaleDateString("en-US"):"Does not expire","{appeal_link}":"https://forms.gle/NqVb2jDMGs6WWFoUA"};
         for(const [key,value] of Object.entries(replacements))notice=notice.replaceAll(key,value);
-        const dm=embed(type==="warn"?"🍋 Reminder":type==="strike"?"🍋 Strike Notice":type==="demotion"?"🍋 Demotion Notice":"🍋 Termination Notice",notice);
+        const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(notice));
         try{await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2});}catch{throw new Error("The official notice could not be delivered by DM. No punishment or rank change was saved. Ask the user to enable DMs and try again.");}
         if(selected){await roblox.assignRole(found.id,rankId);if(record)record.rankHistory.push({action:type,roleId:rankId,rankName:selected.name,by:i.user.id,at:issuedAt.toISOString()});}
         const punishment={type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt?expiresAt.toISOString():null,rankChanged:Boolean(selected),newRankName:selected?.name||null,discordUserId:recipient.id,username:found.username};
@@ -347,7 +347,7 @@ client.on("interactionCreate", async i => {
       const cfg=db.settings(i.guildId);
       cfg.punishmentMessages={warn:i.fields.getTextInputValue("warn"),strike:i.fields.getTextInputValue("strike"),demotion:i.fields.getTextInputValue("demotion"),termination:i.fields.getTextInputValue("termination")};
       await db.save();
-      return sendReply(i,{components:[embed("✅ Messages saved","All punishment DM messages have been updated. Use {username}, {type}, {reason}, and {rank} as placeholders.")],flags:MessageFlags.IsComponentsV2});
+      return sendReply(i,{components:[embed("✅ Messages saved","All punishment DM messages have been updated. Use {user}, {username}, {reason}, {issuer}, {rank}, {strike_number}, and {expires} as placeholders.")],flags:MessageFlags.IsComponentsV2});
     }
     if(i.isButton()&&i.customId==="cfg_logs"){
       await i.deferReply({ephemeral:true});
