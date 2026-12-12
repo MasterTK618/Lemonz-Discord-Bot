@@ -45,7 +45,7 @@ module.exports = function registerTickets(client, db, helpers) {
       if(!m.guild||m.author.bot||!m.content.startsWith("-"))return;
       const [raw,...args]=m.content.trim().slice(1).split(/\s+/),cmd=(raw||"").toLowerCase(),t=get(m.channel.id),x=cfg(m.guild.id);
       if(cmd==="supporthelp")return m.reply({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
-      if(cmd==="support"){if(!helpers.canManageSettings(m.member))return m.reply("You need Settings access in the main management server.");return m.channel.send(panel(x));}
+      if(cmd==="support"){if(!(await helpers.canManageSettings(m.author.id)))return m.reply("You need Settings access in the main management server.");return m.channel.send(panel(x));}
       if(!t)return;
       if(cmd==="rename"){if(!isStaff(m.member,x))return m.reply("You cannot rename tickets.");const name=args.join("-").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").slice(0,80);if(!name)return m.reply("Usage: -rename new-name");await m.channel.setName(name.startsWith("ticket-")?name:"ticket-"+name);return m.channel.send("Ticket renamed by <@"+m.author.id+">.");}
       if(cmd==="claim"){if(!isStaff(m.member,x))return m.reply("You cannot claim tickets.");if(t.claimedBy)return m.reply("Already claimed by <@"+t.claimedBy+">.");t.claimedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,true));await db.save();return m.channel.send("🔒 Claimed by <@"+m.author.id+">. Only the opener, claimer, Directors, and Presidential team can view this ticket.");}
@@ -70,7 +70,7 @@ module.exports = function registerTickets(client, db, helpers) {
         await channel.send({components:[embed(item.emoji+" "+item.label,x.ticketMessages[kind]+"\n\nPlease explain your inquiry and include any relevant details. A member of our team will assist you as soon as possible.")],flags:MessageFlags.IsComponentsV2});
         return i.editReply("Your ticket has been created: <#"+channel.id+">.");
       }
-      if(i.isButton()&&i.customId==="cfg_tickets"){if(!helpers.canManageSettings(i.member))return i.reply({content:"Settings access required.",ephemeral:true});return i.reply({...settingsPanel(cfg(i.guildId)),ephemeral:true});}
+      if(i.isButton()&&i.customId==="cfg_tickets"){if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});return i.reply({...settingsPanel(cfg(i.guildId)),ephemeral:true});}
       if(i.isStringSelectMenu()&&i.customId==="ticket_cfg_select"){
         if(!helpers.canManageSettings(i.member))return i.reply({content:"Settings access required.",ephemeral:true});
         const v=i.values[0],rolePicker=new RoleSelectMenuBuilder().setCustomId("ticket_cfg_roles:"+v).setPlaceholder("Select roles in this server").setMinValues(0).setMaxValues(25);
