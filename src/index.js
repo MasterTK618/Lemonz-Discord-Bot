@@ -131,7 +131,7 @@ function panel() {
   const teams=new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff teams").setStyle(ButtonStyle.Secondary);
   const messages=new ButtonBuilder().setCustomId("cfg_messages").setLabel("Punishment messages").setStyle(ButtonStyle.Secondary);
   const tickets=new ButtonBuilder().setCustomId("cfg_tickets").setLabel("Ticket settings").setStyle(ButtonStyle.Secondary);
-  const screen=embed("Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category, including leave access.\n**🗂️ Log channels** — leave events are sent to this server\u2019s Activity Logs channel; ranking and punishment logs use their own channels.\n**⏱️ Weekly hour goal** — set the weekly minutes target.\n**📣 Session settings** — choose the announcement channel and customize the shift notice.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.\n**🎟️ Ticket settings** — configure support roles, pings, categories, transcripts, and ticket panel messages.");
+  const screen=embed("Lemonz Settings","Configure Lemonz using the menu and buttons below.\n\n🔐 **Permissions** · 🗂️ **Logs** · ⏱️ **Activity goal**\n📣 **Sessions** · 👥 **Staff teams** · ✉️ **Punishment messages**\n🎟️ **Tickets**\n\nRole permissions are checked in the main management server. Other settings apply to this server.");
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(activity,session,teams));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(logs,messages,tickets));
