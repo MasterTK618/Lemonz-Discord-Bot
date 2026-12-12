@@ -62,6 +62,25 @@ const log = async (guild, category, e) => {
   if (!ch?.isTextBased()) { console.error("The configured audit channel is unavailable in guild " + guild.id); return; }
   await ch.send({ components: [e], flags: MessageFlags.IsComponentsV2 }).catch(err => console.error("Could not send audit log:", err));
 };
+async function deleteSessionMessage(session) {
+  try {
+    const guild=await client.guilds.fetch(session.guildId).catch(()=>null);
+    const channel=guild?await guild.channels.fetch(session.channelId).catch(()=>null):null;
+    const message=channel?.messages?await channel.messages.fetch(session.messageId).catch(()=>null):null;
+    if(message)await message.delete().catch(()=>{});
+  } finally {
+    db.raw().sessions=(db.raw().sessions||[]).filter(x=>x.messageId!==session.messageId);
+    await db.save();
+  }
+}
+function scheduleSessionDeletion(session) {
+  const delay=Math.max(0,session.deleteAt-Date.now());
+  const timer=setTimeout(()=>{
+    if(session.deleteAt>Date.now())return scheduleSessionDeletion(session);
+    deleteSessionMessage(session).catch(err=>console.error("Session cleanup failed:",err));
+  },Math.min(delay,2147483647));
+  timer.unref?.();
+}
 const targetOptions = builder => builder.addStringOption(o => o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true));
 const target = (name, description) => targetOptions(new SlashCommandBuilder().setName(name).setDescription(description)).toJSON();
 const commands = [
@@ -117,7 +136,7 @@ function panel() {
   return {components:[screen],flags:MessageFlags.IsComponentsV2};
 }
 
-client.once("ready", () => console.log("Lemonz online as " + client.user.tag));
+client.once("ready", () => { console.log("Lemonz online as " + client.user.tag); for(const session of db.raw().sessions||[])scheduleSessionDeletion(session); });
 client.on("interactionCreate", async i => {
   try {
     if (i.isAutocomplete()) {
@@ -186,6 +205,19 @@ client.on("interactionCreate", async i => {
         db.raw().pendingLinks[i.user.id] = { robloxId: found.id, username: found.username, code, createdAt: Date.now(), expiresAt: Date.now() + 15 * 60 * 1000 };
         await db.save();
         return sendReply(i, { content: "🔗 **Link your Roblox account — Step 1 of 2**\n\nWe found **" + found.username + "**. To prove this account belongs to you:\n\n1. Copy the verification code below.\n2. Open your Roblox profile and edit the **About** section.\n3. Paste the code into your About section and save.\n4. Return here and run `/link` again with the same Roblox username.\n\n**Your emoji verification code:**\n**" + code + "**\n\n⏳ This code expires in 15 minutes. Do not share it with anyone.", ephemeral: true });
+      }
+      if(cmd==="session"){
+        if(!(await gate(i,"session_host")))return;
+        const duration=i.options.getInteger("duration"),cfg=db.settings(i.guildId).session;
+        if(!cfg.channel)return sendReply(i,{components:[embed("Session channel not set","Open `/settings` → Session settings and choose an announcement channel first.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+        const channel=await i.guild.channels.fetch(cfg.channel).catch(()=>null);
+        if(!channel?.isTextBased()||!channel.send)return sendReply(i,{components:[embed("Invalid session channel","Choose a text channel in `/settings` → Session settings.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+        const body=String(cfg.message||"").replaceAll("{user}","<@"+i.user.id+">").replaceAll("{duration}",String(duration)).replaceAll("{minutes_left}",String(duration));
+        const notice=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## "+(cfg.title||"Shift Notice")+"\\n"+body+"\\n\\n-# Lemonz Utilities"));
+        const sent=await channel.send({components:[notice],flags:MessageFlags.IsComponentsV2,allowedMentions:{users:[i.user.id]}});
+        const session={guildId:i.guildId,channelId:channel.id,messageId:sent.id,deleteAt:Date.now()+duration*60000};
+        db.raw().sessions=db.raw().sessions||[];db.raw().sessions.push(session);await db.save();scheduleSessionDeletion(session);
+        return sendReply(i,{components:[embed("Shift announced","Your shift notice was posted in <#"+channel.id+"> and will be deleted in **"+duration+" minutes**.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
       }
       if(cmd==="leave"){
         const input=i.options.getString("user"),reason=i.options.getString("reason").trim(),start=i.options.getString("start"),end=i.options.getString("end");
@@ -402,6 +434,31 @@ client.on("interactionCreate", async i => {
       if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) return sendReply(i,{content:"Enter a whole number from 0–10080 minutes.",ephemeral:true});
       db.settings(guildId).requirements={minutes};await db.save();
       return sendReply(i,{components:[embed("Weekly hour goal saved","Weekly target: **"+(minutes/60).toFixed(1)+" hours** ("+minutes+" minutes).")],flags:MessageFlags.IsComponentsV2});
+    }
+    if(i.isButton()&&i.customId==="cfg_session"){
+      await i.deferReply({ephemeral:true});
+      if(!(await allowed(i,"settings")))return sendReply(i,{content:"Settings access required.",ephemeral:true});
+      const cfg=db.settings(i.guildId).session;
+      const channelMenu=new ChannelSelectMenuBuilder().setCustomId("cfg_session_channel").setPlaceholder("Choose the shift announcement channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
+      const edit=new ButtonBuilder().setCustomId("cfg_session_message").setLabel("Edit announcement text").setStyle(ButtonStyle.Secondary);
+      return sendReply(i,{components:[embed("📣 Session settings","**Current channel:** "+(cfg.channel?"<#"+cfg.channel+">":"Not set")+"\\n**Title:** "+(cfg.title||"Shift Notice")+"\\n\\nChoose the channel and customize the announcement. Host access is configured under Permissions → Host sessions.").addActionRowComponents(new ActionRowBuilder().addComponents(channelMenu)).addActionRowComponents(new ActionRowBuilder().addComponents(edit))],flags:MessageFlags.IsComponentsV2});
+    }
+    if(i.isChannelSelectMenu()&&i.customId==="cfg_session_channel"){
+      await i.deferReply({ephemeral:true});if(!(await allowed(i,"settings")))return sendReply(i,{content:"Settings access required.",ephemeral:true});
+      db.settings(i.guildId).session.channel=i.values[0];await db.save();
+      return sendReply(i,{components:[embed("Session channel saved","Shift announcements will be posted in <#"+i.values[0]+">.")],flags:MessageFlags.IsComponentsV2});
+    }
+    if(i.isButton()&&i.customId==="cfg_session_message"){
+      if(!(await allowed(i,"settings")))return i.reply({components:[embed("Settings access required","You cannot edit session announcements.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      const cfg=db.settings(i.guildId).session,modal=new ModalBuilder().setCustomId("cfg_session_message_modal:"+i.guildId).setTitle("Shift notice text");
+      const title=new TextInputBuilder().setCustomId("title").setLabel("Announcement title").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(80).setValue(cfg.title||"Shift Notice");
+      const message=new TextInputBuilder().setCustomId("message").setLabel("Announcement message").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(900).setValue(cfg.message||"");
+      modal.addComponents(new ActionRowBuilder().addComponents(title),new ActionRowBuilder().addComponents(message));return i.showModal(modal);
+    }
+    if(i.isModalSubmit()&&i.customId.startsWith("cfg_session_message_modal:")){
+      await i.deferReply({ephemeral:true});if(!(await allowed(i,"settings")))return sendReply(i,{content:"Settings access required.",ephemeral:true});
+      const cfg=db.settings(i.guildId).session;cfg.title=i.fields.getTextInputValue("title").trim();cfg.message=i.fields.getTextInputValue("message");await db.save();
+      return sendReply(i,{components:[embed("Session announcement saved","Your title and message have been updated. Use {user}, {duration}, and {minutes_left} as placeholders.")],flags:MessageFlags.IsComponentsV2});
     }
     if (i.isButton() && i.customId === "cfg_teams") {
       await i.deferReply({ ephemeral: true });
