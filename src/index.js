@@ -157,36 +157,34 @@ client.on("interactionCreate", async i => {
 
       if (cmd === "help") {
         const content = [
-          "## Lemonz Commands",
-          "",
           "**Linking**",
-          "`/link username:` Verify and connect your Roblox account.",
+          "`/link username:` — Verify and connect your Roblox account.",
           "",
           "**Activity**",
-          "`/leaderboard` — Top 12 weekly activity records.",
-          "`/session duration:` — Announce a shift; the announcement is deleted when the duration ends.",
-          "`/activityreport team:` — View a staff team\u2019s activity.",
-          "`/adjust-activity` — Add, subtract, or set minutes or shifts.",
+          "`/leaderboard` — View the top 12 weekly activity records.",
+          "`/session duration:` — Announce a shift session.",
+          "`/activityreport team:` — View a staff team’s activity.",
+          "`/adjust-activity` — Add, subtract, or set activity.",
           "",
           "**Profiles and ranking**",
-          "`/profile` — View rank, weekly and overall hours, shifts, and requirement progress.",
+          "`/profile` — View a member’s Roblox rank and activity.",
           "`/promote`, `/demote`, `/setrank` — Change a Roblox group rank.",
           "",
           "**Leaves**",
-          "`/leave` — Submit your own leave, or submit one for another staff member if permitted.",
-          "`/leave-manage` — View current leaves, end a leave early, or view leave history.",
+          "`/leave` — Submit a leave for yourself or another member if permitted.",
+          "`/leave-manage` — View, end, or review staff leaves.",
           "",
           "**Punishments**",
-          "`/punish` — Issue a reminder, strike, demotion, or termination. Select a Discord user to receive the notice by DM.",
-          "`/history` — View a member\u2019s punishment history.",
-          "`/remove-punishment` — Select and remove one or more punishments from a member.",
+          "`/punish` — Issue a reminder, strike, demotion, or termination.",
+          "`/history` — View a member’s punishment history.",
+          "`/remove-punishment` — Remove selected punishments.",
           "",
           "**Settings**",
-          "`/settings` — Configure permissions, weekly hour goals, session announcements, teams, log channels, and punishment messages.",
+          "`/settings` — Configure permissions and bot settings.",
           "",
-          "Some commands require the appropriate staff role configured in the main server. Use `/link` before commands that need a Roblox account."
+          "-# Some commands require staff permissions configured in the main server. Link your Roblox account when a command requires it."
         ].join("\n");
-        return sendReply(i, { content, ephemeral: true });
+        return i.editReply({ components: [embed("Lemonz Commands", content)], flags: MessageFlags.IsComponentsV2 });
       }
       if (cmd === "link") {
         const found = await roblox.lookupUser(i.options.getString("username"));
