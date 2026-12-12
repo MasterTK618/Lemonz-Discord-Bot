@@ -26,9 +26,14 @@ module.exports = function registerTickets(client, db, helpers) {
     for(const id of staffRoles){
       const senior=seniorRoles.includes(id);
       const hiddenByEscalation=!!t.escalated&&!senior;
+      const manuallyRemoved=(t.removedRoles||[]).includes(id);
+      const manuallyAdded=(t.addedRoles||[]).includes(id);
       const mayChat=!t.closed&&(!claimed||!t.claimedBy||senior);
-      put(id,hiddenByEscalation?[]:view,hiddenByEscalation?[PermissionFlagsBits.ViewChannel]:mayChat?[]:chat);
+      put(id,hiddenByEscalation||manuallyRemoved?[]:view,hiddenByEscalation||manuallyRemoved?[PermissionFlagsBits.ViewChannel]:mayChat?[]:chat);
+      if(manuallyAdded)put(id,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
     }
+    for(const id of (t.removedUsers||[]))put(id,[],[...view,...chat]);
+    for(const id of (t.addedUsers||[]))put(id,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
     put(client.user.id,[...view,...chat,PermissionFlagsBits.ManageChannels]);
     return [...map.values()];
   };
@@ -85,9 +90,6 @@ module.exports = function registerTickets(client, db, helpers) {
       {label:"Director roles",value:"directors",description:"Senior access and escalation notifications"},
       {label:"Presidential roles",value:"presidential",description:"Senior ticket access"},
       {label:"Executive roles",value:"executives",description:"Standard executive ticket access"},
-      {label:"General Support ping",value:"ping_general",description:"Roles notified for General Support"},
-      {label:"Relations ping",value:"ping_relations",description:"Roles notified for Relations"},
-      {label:"Staffing ping",value:"ping_staffing",description:"Roles notified for Staffing"},
       {label:"Ticket categories",value:"categories",description:"Choose where each ticket type is created"},
       {label:"Transcript channel",value:"transcript",description:"Where closed-ticket transcripts are saved"});
     const edit=new ButtonBuilder().setCustomId("ticket_cfg_edit_panel").setLabel("Edit panel messages").setStyle(ButtonStyle.Primary);
@@ -116,19 +118,22 @@ module.exports = function registerTickets(client, db, helpers) {
         if(!isStaff(m.member,x))return m.reply("Only ticket staff can change who has access.");
         const rawTarget=args[0];
         if(!rawTarget)return m.reply("Usage: -"+cmd+" @user or @role");
-        const roleMatch=rawTarget.match(/^<@&(\d{17,20})>$/);
-        const userMatch=rawTarget.match(/^<@!?(\d{17,20})>$/);
+        const roleMatch=rawTarget.match(/^<@&(\\d{17,20})>$/);
+        const userMatch=rawTarget.match(/^<@!?(\\d{17,20})>$/);
         const id=roleMatch?.[1]||userMatch?.[1];
-        if(!id)return m.reply("Please mention one user or role. Example: -"+cmd+" @executive");
-        if(id===t.ownerId||id===client.user.id)return m.reply("The ticket opener and bot access cannot be changed with this command.");
-        if(cmd==="add"){
-          const allow=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
-          if(!t.closed&&(!t.claimedBy||t.claimedBy===id||isSenior(m.member,x)))allow.push(PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles);
-          await m.channel.permissionOverwrites.edit(id,{allow,deny:[]});
-          return m.channel.send("Added "+(roleMatch?"<@&"+id+">":"<@"+id+">")+" to this ticket.");
+        if(!id)return m.reply("Please mention one user or role.");
+        if(id===t.ownerId||id===client.user.id||id===m.guild.roles.everyone.id)return m.reply("The ticket opener, @everyone, and bot access cannot be changed.");
+        if(roleMatch){
+          if(!m.guild.roles.cache.has(id))return m.reply("That role is not in this server.");
+          const key=cmd==="remove"?"removedRoles":"addedRoles",opposite=cmd==="remove"?"addedRoles":"removedRoles";
+          t[key]=[...new Set([...(t[key]||[]),id])];t[opposite]=(t[opposite]||[]).filter(v=>v!==id);
+          if(cmd==="remove"){await m.guild.members.fetch();for(const member of m.guild.members.cache.values())if(member.roles.cache.has(id)&&member.id!==t.ownerId){t.removedUsers=[...new Set([...(t.removedUsers||[]),member.id])];t.addedUsers=(t.addedUsers||[]).filter(v=>v!==member.id);}}
+        }else{
+          const key=cmd==="remove"?"removedUsers":"addedUsers",opposite=cmd==="remove"?"addedUsers":"removedUsers";
+          t[key]=[...new Set([...(t[key]||[]),id])];t[opposite]=(t[opposite]||[]).filter(v=>v!==id);
         }
-        await m.channel.permissionOverwrites.edit(id,{deny:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles],allow:[]});
-        return m.channel.send("Removed "+(roleMatch?"<@&"+id+">":"<@"+id+">")+" from this ticket.");
+        await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await db.save();
+        return m.channel.send((cmd==="add"?"Added ":"Completely removed access for ")+(roleMatch?"<@&"+id+">":"<@"+id+">")+".");
       }
       if(cmd==="rename"){if(!isStaff(m.member,x))return m.reply("You cannot rename tickets.");const name=args.join("-").replace(/^#+/,"").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,90);if(!name)return m.reply("Usage: -rename trey");await m.channel.setName(name);return m.channel.send("Ticket renamed to <#"+m.channel.id+">.");}
       if(cmd==="claim"){if(!isStaff(m.member,x))return m.reply("You cannot claim tickets.");if(t.claimedBy)return m.reply("Already claimed by <@"+t.claimedBy+">.");t.claimedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,true));await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("🔒 Claimed by <@"+m.author.id+">. Other staff can still view this ticket, but only the opener, claimer, Directors, and Presidential team can reply.");}
@@ -177,7 +182,7 @@ module.exports = function registerTickets(client, db, helpers) {
         overwrites.push({id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.AttachFiles]});
         const channel=await i.guild.channels.create({name:"ticket-"+number,type:ChannelType.GuildText,...(parent?.type===ChannelType.GuildCategory?{parent:parent.id}:{}),permissionOverwrites:overwrites,topic:item.label+" | Opened by "+i.user.tag+" ("+i.user.id+")"});
         const t={guildId:i.guildId,ownerId:i.user.id,kind,number,openedAt:Date.now(),claimedBy:null,escalated:false,closed:false,deleted:false};records()[channel.id]=t;await db.save();
-        const pings=x.pings[kind]||[];await channel.send({content:"<@"+i.user.id+"> "+pings.map(id=>"<@&"+id+">").join(" "),allowedMentions:{users:[i.user.id],roles:pings}});
+        const pings=[...new Set(x.supportRoles||[])];await channel.send({content:"<@"+i.user.id+"> "+pings.map(id=>"<@&"+id+">").join(" "),allowedMentions:{users:[i.user.id],roles:pings}});
         const welcome=await channel.send(ticketWelcome(t,x,item));t.panelMessageId=welcome.id;await db.save();await welcome.pin().catch(err=>console.error("Could not pin ticket control panel; check Manage Messages permission:",err.message));
         return i.editReply("Your ticket has been created: <#"+channel.id+">.");
       }
@@ -185,7 +190,7 @@ module.exports = function registerTickets(client, db, helpers) {
       if(i.isStringSelectMenu()&&i.customId==="ticket_cfg_select"){
         if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});
         const v=i.values[0],rolePicker=new RoleSelectMenuBuilder().setCustomId("ticket_cfg_roles:"+v).setPlaceholder("Select roles in this server").setMinValues(0).setMaxValues(25);
-        const keys=["support","directors","presidential","executives","ping_general","ping_relations","ping_staffing"];
+        const keys=["support","directors","presidential","executives"];
         if(keys.includes(v))return i.reply({components:[embed("Ticket Role Settings","Select one or more roles. Selecting none clears the setting.").addActionRowComponents(new ActionRowBuilder().addComponents(rolePicker))],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         if(v==="categories"){const menu=new StringSelectMenuBuilder().setCustomId("ticket_cfg_kind").setPlaceholder("Choose ticket type").addOptions(...Object.entries(kinds).map(([value,k])=>({label:k.label,value})));return i.reply({components:[embed("Ticket Categories","Choose which ticket type to configure.") .addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2,ephemeral:true});}
         if(v==="transcript"){const pick=new ChannelSelectMenuBuilder().setCustomId("ticket_cfg_transcript").setPlaceholder("Select transcript channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);return i.reply({components:[embed("Transcript Channel","Choose where transcripts are archived.") .addActionRowComponents(new ActionRowBuilder().addComponents(pick))],flags:MessageFlags.IsComponentsV2,ephemeral:true});}
@@ -205,7 +210,7 @@ module.exports = function registerTickets(client, db, helpers) {
       }
       if(i.isRoleSelectMenu()&&i.customId.startsWith("ticket_cfg_roles:")){
         if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});const key=i.customId.split(":")[1],x=cfg(i.guildId);
-        if(key.startsWith("ping_"))x.pings[key.slice(5)]=i.values;else{const map={support:"supportRoles",directors:"directorRoles",presidential:"presidentialRoles",executives:"executiveRoles"};if(!map[key])return i.reply({content:"Unknown setting.",ephemeral:true});x[map[key]]=i.values;}
+        const map={support:"supportRoles",directors:"directorRoles",presidential:"presidentialRoles",executives:"executiveRoles"};if(!map[key])return i.reply({content:"Unknown setting.",ephemeral:true});x[map[key]]=i.values;
         await db.save();return i.reply({content:"Ticket roles saved.",ephemeral:true});
       }
       if(i.isStringSelectMenu()&&i.customId==="ticket_cfg_kind"){const kind=i.values[0],pick=new ChannelSelectMenuBuilder().setCustomId("ticket_cfg_parent:"+kind).setPlaceholder("Select category").setChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1);return i.reply({components:[embed("Parent Category","New "+kinds[kind].label+" tickets will be created in this category.") .addActionRowComponents(new ActionRowBuilder().addComponents(pick))],flags:MessageFlags.IsComponentsV2,ephemeral:true});}
