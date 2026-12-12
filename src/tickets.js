@@ -1,4 +1,4 @@
-const { ActionRowBuilder, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, PermissionFlagsBits, MessageFlags, AttachmentBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { ActionRowBuilder, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, PermissionFlagsBits, MessageFlags, AttachmentBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ButtonBuilder, ButtonStyle, MediaGalleryBuilder, MediaGalleryItemBuilder } = require("discord.js");
 module.exports = function registerTickets(client, db, helpers) {
   const { embed } = helpers;
   const kinds = { general:{label:"General Support",emoji:"🌿"}, relations:{label:"Relations Inquiries",emoji:"🤝"}, staffing:{label:"Staffing Tickets",emoji:"🍋"} };
@@ -44,7 +44,9 @@ module.exports = function registerTickets(client, db, helpers) {
   };
   const panel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Choose the type of support you need").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji})));
-    return {components:[embed(x.panelTitle||"Contact Information",(x.panelMessage||"🍋 Lemonz features a variety of support systems. Choose the ticket type below.")+"\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+x.ticketMessages[v]).join("\n\n")).addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
+    const card=embed(x.panelTitle||"Contact Information",(x.panelMessage||"🍋 Lemonz features a variety of support systems. Choose the type of support you need below.")+"\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+x.ticketMessages[v]).join("\n\n"));
+    card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL("https://media.discordapp.net/attachments/1581110223278440588/1581360100101328946/lemonz_support.png?ex=6b1ed3dc&is=6b1d825c&hm=f42da870b4e8c0f50052d7af7f19af792027073a70f81db85a1dc50cea48b112&format=webp&quality=lossless&width=768&height=256").setDescription("Lemonz Utilities Support")));
+    return {components:[card.addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
   };
   const settingsPanel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("ticket_cfg_select").setPlaceholder("Choose a ticket setting").addOptions(
