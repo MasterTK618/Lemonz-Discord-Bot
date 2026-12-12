@@ -68,7 +68,7 @@ const commands = [
   new SlashCommandBuilder().setName("link").setDescription("Link and verify your Roblox account").addStringOption(o => o.setName("username").setDescription("Your Roblox username").setRequired(true)).toJSON(),
   target("profile","View a member profile"),
   new SlashCommandBuilder().setName("leaderboard").setDescription("View the top 12 weekly activity records").toJSON(),
-  target("activity","View a member's weekly and overall activity"),
+  new SlashCommandBuilder().setName("session").setDescription("Announce a shift session").addIntegerOption(o=>o.setName("duration").setDescription("How long the shift will last, in minutes").setMinValue(1).setMaxValue(1440).setRequired(true)).toJSON(),
   new SlashCommandBuilder().setName("activityreport").setDescription("View activity for a staff team").addStringOption(o=>o.setName("team").setDescription("Staff team").setRequired(true).addChoices({name:"Management",value:"management"},{name:"Coordinators",value:"coordinators"},{name:"Executives",value:"executives"})).toJSON(),
   new SlashCommandBuilder().setName("adjust-activity").setDescription("Add, subtract, or set activity").addStringOption(o=>o.setName("action").setDescription("Adjustment action").setRequired(true).addChoices({name:"Add",value:"add"},{name:"Subtract",value:"subtract"},{name:"Set",value:"set"})).addStringOption(o=>o.setName("type").setDescription("Activity type").setRequired(true).addChoices({name:"Minutes",value:"minutes"},{name:"Shifts",value:"shifts"})).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setMinValue(0).setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
   ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
@@ -98,7 +98,7 @@ async function register() {
 
 function panel() {
   const menu=new StringSelectMenuBuilder().setCustomId("cfg_area").setPlaceholder("Choose command permissions").addOptions(
-    {label:"📊 Activity",value:"activity",description:"Who can use activity commands"},
+    {label:"📊 Activity",value:"activity",description:"Who can manage activity records"},{label:"📣 Host sessions",value:"session_host",description:"Who can announce shift sessions"},
     {label:"🏅 Ranking",value:"ranking",description:"Who can change Roblox ranks"},
     {label:"⚖️ Punishments",value:"punishments",description:"Who can issue punishments and view history"},
     {label:"⚙️ Settings access",value:"settings",description:"Who can open this panel"},
@@ -107,12 +107,12 @@ function panel() {
     {label:"📚 Manage leaves",value:"leave_manage",description:"Who can view history and end leaves"}
   );
   const logs=new ButtonBuilder().setCustomId("cfg_logs").setLabel("Log channels").setStyle(ButtonStyle.Secondary);
-  const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("Activity targets").setStyle(ButtonStyle.Secondary);
+  const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("Weekly hour goal").setStyle(ButtonStyle.Secondary);const session=new ButtonBuilder().setCustomId("cfg_session").setLabel("Session settings").setStyle(ButtonStyle.Secondary);
   const teams=new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff teams").setStyle(ButtonStyle.Secondary);
   const messages=new ButtonBuilder().setCustomId("cfg_messages").setLabel("Punishment messages").setStyle(ButtonStyle.Secondary);
-  const screen=embed("Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category, including leave access.\n**🗂️ Log channels** — leave events are sent to this server\u2019s Activity Logs channel; ranking and punishment logs use their own channels.\n**⏱️ Activity targets** — weekly minutes and shifts for this server.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
+  const screen=embed("Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category, including leave access.\n**🗂️ Log channels** — leave events are sent to this server\u2019s Activity Logs channel; ranking and punishment logs use their own channels.\n**⏱️ Weekly hour goal** — set the weekly minutes target.\n**📣 Session settings** — choose the announcement channel and customize the shift notice.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
-  screen.addActionRowComponents(new ActionRowBuilder().addComponents(activity,teams));
+  screen.addActionRowComponents(new ActionRowBuilder().addComponents(activity,session,teams));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(logs,messages));
   return {components:[screen],flags:MessageFlags.IsComponentsV2};
 }
@@ -142,12 +142,12 @@ client.on("interactionCreate", async i => {
           "",
           "**Activity**",
           "`/leaderboard` — Top 12 weekly activity records.",
-          "`/activity` — View one member\u2019s activity.",
+          "`/session duration:` — Announce a shift; the announcement is deleted when the duration ends.",
           "`/activityreport team:` — View a staff team\u2019s activity.",
           "`/adjust-activity` — Add, subtract, or set minutes or shifts.",
           "",
           "**Profiles and ranking**",
-          "`/profile` — View rank, team, shifts, and minutes.",
+          "`/profile` — View rank, weekly and overall hours, shifts, and requirement progress.",
           "`/promote`, `/demote`, `/setrank` — Change a Roblox group rank.",
           "",
           "**Leaves**",
@@ -160,7 +160,7 @@ client.on("interactionCreate", async i => {
           "`/remove-punishment` — Select and remove one or more punishments from a member.",
           "",
           "**Settings**",
-          "`/settings` — Configure permissions, requirements, teams, log channels, and punishment DM messages. Leave logs use the Activity Logs channel.",
+          "`/settings` — Configure permissions, weekly hour goals, session announcements, teams, log channels, and punishment messages.",
           "",
           "Some commands require the appropriate staff role configured in the main server. Use `/link` before commands that need a Roblox account."
         ].join("\n");
@@ -215,17 +215,18 @@ client.on("interactionCreate", async i => {
         const lines=shown.slice(-20).reverse().map(x=>"• **"+clean(x.username)+"** — "+x.status.toUpperCase()+"\n  "+x.startDate+" to "+(x.originalEndDate||x.endDate)+" · "+clean(x.reason)+" · Submitted by <@"+x.submittedBy+">"+(x.endedAt?" · Ended early by <@"+x.endedBy+">":""));
         await db.save();return sendReply(i,{components:[embed(action==="current"?"📅 Current Leaves":"📚 Leave History"+(name?" — "+clean(name):""),lines.join("\n")||(action==="current"?"No current or scheduled leaves.":"No leave history found.")+(shown.length>20?"\n…and "+(shown.length-20)+" more.":""))],flags:MessageFlags.IsComponentsV2});
       }
-      if(cmd==="profile"||cmd==="activity"){
-        if(cmd==="activity"&&!(await gate(i,"activity")))return;
+      if(cmd==="profile"){
         const {found,record:u}=await resolveTarget(i);let rank="Not in the configured group";try{const m=await roblox.membership(found.id);if(m?.role?.name)rank=m.role.name;else if(m?.role?.rank!==undefined)rank="Rank "+m.role.rank;else{const ref=typeof m?.role==="string"?m.role:m?.role?.path;const roleId=ref?String(ref).split("/").pop():null;if(roleId){const roles=await roblox.getGroupRoles();rank=roles.find(r=>r.id===roleId)?.name||rank;}}}catch{}
-        let team="Unassigned";const g=await client.guilds.fetch(authorityGuildId).catch(()=>null);if(g)for(const [key,ids]of Object.entries(db.settings(authorityGuildId).teams||{}))for(const id of u.discordIds||[]){const m=await g.members.fetch(id).catch(()=>null);if(m?.roles.cache.some(r=>ids.includes(r.id)))team=key[0].toUpperCase()+key.slice(1);}
-        return sendReply(i,{components:[await headshotEmbed((cmd==="profile"?"👤 Profile — ":"📊 Activity — ")+clean(found.username),"**Team:** "+team+"\n**Rank:** "+clean(rank)+"\n**Shifts this week:** "+u.activitySessions+"\n**Minutes this week:** "+u.activityMinutes+"\n**Overall minutes:** "+u.activityMinutesAllTime,found.id)],flags:MessageFlags.IsComponentsV2});
+        const req=db.settings(i.guildId).requirements,weeklyHours=(u.activityMinutes/60).toFixed(1),overallHours=(u.activityMinutesAllTime/60).toFixed(1),goalHours=(req.minutes/60).toFixed(1);
+        const details="**Username:** "+clean(found.username)+"\\n**Rank:** "+clean(rank)+"\\n\\n**Hours this week:** "+weeklyHours+"\\n**Overall Hours:** "+overallHours+"\\n\\n**Shifts this week:** "+u.activitySessions+"\\n**Overall Shifts:** "+u.activitySessionsAllTime+"\\n\\n**Requirement Goals:** "+weeklyHours+"/"+goalHours+" hours";
+        return sendReply(i,{components:[await headshotEmbed("👤 Staff Profile",details,found.id)],flags:MessageFlags.IsComponentsV2});
       }
+
       if (cmd === "leaderboard") {
-        const list = db.allUsers().filter(u => u.activityMinutes || u.activitySessions)
-          .sort((a,b) => b.activityMinutes - a.activityMinutes || b.activitySessions - a.activitySessions).slice(0, 12);
-        const lines = list.length ? list.map((u,n) => (n+1) + ". **" + clean(u.username) + "** — " + u.activityMinutes + " min · " + u.activitySessions + " sessions") : ["No activity has been recorded yet."];
-        return sendReply(i, { components: [embed("🏆 Weekly Activity Leaderboard", lines.join("\n"))], flags: MessageFlags.IsComponentsV2 });
+        const req=db.settings(i.guildId).requirements;
+        const list=db.allUsers().filter(u=>u.activityMinutes||u.activitySessions).sort((a,b)=>b.activityMinutes-a.activityMinutes||b.activitySessions-a.activitySessions).slice(0,12);
+        const lines=list.length?list.map(u=>{const discordId=(u.discordIds||[]).find(id=>db.raw().discordLinks[id]===u.robloxId);const passed=u.activityMinutes>=req.minutes;return (passed?"🟢":"🔴")+" | "+(discordId?"<@"+discordId+">":"Not linked")+" - **"+clean(u.username)+"** - "+u.activityMinutes+"/"+req.minutes+" minutes";}):["No activity has been recorded yet."];
+        return sendReply(i,{components:[embed("🏆 Weekly Activity Leaderboard",lines.join("\\n"))],flags:MessageFlags.IsComponentsV2});
       }
 
       if (cmd === "activityreport") {
@@ -241,12 +242,9 @@ client.on("interactionCreate", async i => {
         const req = db.settings(i.guildId).requirements;
         if (!users.length) return sendReply(i, { content: "No linked Roblox accounts were found in the **" + team + "** team.", ephemeral: true });
         users.sort((a,b) => b.activityMinutes - a.activityMinutes || b.activitySessions - a.activitySessions);
-        const lines = users.slice(0, 40).map(u => {
-          const passed = u.activityMinutes >= req.minutes && u.activitySessions >= req.sessions;
-          return (passed ? "✅ " : "❌ ") + "**" + clean(u.username) + "** — " + u.activityMinutes + "/" + req.minutes + " min · " + u.activitySessions + "/" + req.sessions + " sessions";
-        });
-        const passed = users.filter(u => u.activityMinutes >= req.minutes && u.activitySessions >= req.sessions).length;
-        await log(i.guild,"activity",embed("📊 Team Activity Report","Report generated for "+team+" by <@"+i.user.id+">."));
+        const lines=users.slice(0,40).map(u=>{const discordId=(u.discordIds||[]).find(id=>teamDiscordIds.has(id));const passed=u.activityMinutes>=req.minutes;return (passed?"🟢":"🔴")+" | "+(discordId?"<@"+discordId+">":"Not linked")+" - **"+clean(u.username)+"** - "+u.activityMinutes+"/"+req.minutes+" minutes";});
+        const passed=users.filter(u=>u.activityMinutes>=req.minutes).length;
+                await log(i.guild,"activity",embed("📊 Team Activity Report","Report generated for "+team+" by <@"+i.user.id+">."));
         return sendReply(i, { components: [embed("📊 "+team[0].toUpperCase()+team.slice(1)+" Activity Report",
           "**Staff tracked:** " + users.length + " · **Meeting requirements:** " + passed + "\n**Weekly target:** " + req.minutes + " minutes and " + req.sessions + " sessions\n\n" + lines.join("\n") + (users.length > 40 ? "\n…and " + (users.length-40) + " more." : ""))], flags: MessageFlags.IsComponentsV2 });
       }
@@ -393,8 +391,7 @@ client.on("interactionCreate", async i => {
       const req = db.settings(i.guildId).requirements;
       const modal = new ModalBuilder().setCustomId("cfg_activity_modal:" + i.guildId).setTitle("Weekly activity requirements");
       const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Required minutes per week").setStyle(TextInputStyle.Short).setRequired(true).setValue(String(req.minutes)).setMaxLength(5);
-      const sessions = new TextInputBuilder().setCustomId("sessions").setLabel("Required sessions per week").setStyle(TextInputStyle.Short).setRequired(true).setValue(String(req.sessions)).setMaxLength(3);
-      modal.addComponents(new ActionRowBuilder().addComponents(minutes), new ActionRowBuilder().addComponents(sessions));
+      modal.addComponents(new ActionRowBuilder().addComponents(minutes));
       return i.showModal(modal);
     }
     if (i.isModalSubmit() && i.customId.startsWith("cfg_activity_modal:")) {
@@ -402,13 +399,9 @@ client.on("interactionCreate", async i => {
       if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access required.", ephemeral: true });
       const guildId = i.customId.split(":")[1];
       const minutes = Number(i.fields.getTextInputValue("minutes"));
-      const sessions = Number(i.fields.getTextInputValue("sessions"));
-      if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080 || !Number.isInteger(sessions) || sessions < 0 || sessions > 1000) {
-        return sendReply(i, { content: "Enter whole numbers. Minutes must be 0–10080 and sessions 0–1000.", ephemeral: true });
-      }
-      db.settings(guildId).requirements = { minutes, sessions };
-      await db.save();
-      return sendReply(i, { components: [embed("Activity requirements saved", "Weekly target: **" + minutes + " minutes** and **" + sessions + " sessions**.")], flags: MessageFlags.IsComponentsV2 });
+      if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) return sendReply(i,{content:"Enter a whole number from 0–10080 minutes.",ephemeral:true});
+      db.settings(guildId).requirements={minutes};await db.save();
+      return sendReply(i,{components:[embed("Weekly hour goal saved","Weekly target: **"+(minutes/60).toFixed(1)+" hours** ("+minutes+" minutes).")],flags:MessageFlags.IsComponentsV2});
     }
     if (i.isButton() && i.customId === "cfg_teams") {
       await i.deferReply({ ephemeral: true });
