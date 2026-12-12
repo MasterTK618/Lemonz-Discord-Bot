@@ -441,7 +441,7 @@ client.on("interactionCreate", async i => {
       const cfg=db.settings(i.guildId).session;
       const channelMenu=new ChannelSelectMenuBuilder().setCustomId("cfg_session_channel").setPlaceholder("Choose the shift announcement channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
       const edit=new ButtonBuilder().setCustomId("cfg_session_message").setLabel("Edit announcement text").setStyle(ButtonStyle.Secondary);
-      return sendReply(i,{components:[embed("📣 Session settings","**Current channel:** "+(cfg.channel?"<#"+cfg.channel+">":"Not set")+"\\n**Title:** "+(cfg.title||"Shift Notice")+"\\n\\nChoose the channel and customize the announcement. Host access is configured under Permissions → Host sessions.").addActionRowComponents(new ActionRowBuilder().addComponents(channelMenu)).addActionRowComponents(new ActionRowBuilder().addComponents(edit))],flags:MessageFlags.IsComponentsV2});
+      return sendReply(i,{components:[embed("📣 Session settings","**Current channel:** "+(cfg.channel?"<#"+cfg.channel+">":"Not set")+"\n**Title:** "+(cfg.title||"Shift Notice")+"\n\nChoose the channel and customize the announcement. Host access is configured under Permissions → Host sessions.").addActionRowComponents(new ActionRowBuilder().addComponents(channelMenu)).addActionRowComponents(new ActionRowBuilder().addComponents(edit))],flags:MessageFlags.IsComponentsV2});
     }
     if(i.isChannelSelectMenu()&&i.customId==="cfg_session_channel"){
       await i.deferReply({ephemeral:true});if(!(await allowed(i,"settings")))return sendReply(i,{content:"Settings access required.",ephemeral:true});
