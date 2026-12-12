@@ -278,7 +278,7 @@ client.on("interactionCreate", async i => {
         const passed=users.filter(u=>u.activityMinutes>=req.minutes).length;
                 await log(i.guild,"activity",embed("📊 Team Activity Report","Report generated for "+team+" by <@"+i.user.id+">."));
         return sendReply(i, { components: [embed("📊 "+team[0].toUpperCase()+team.slice(1)+" Activity Report",
-          "**Staff tracked:** " + users.length + " · **Meeting requirements:** " + passed + "\n**Weekly target:** " + req.minutes + " minutes and " + req.sessions + " sessions\n\n" + lines.join("\n") + (users.length > 40 ? "\n…and " + (users.length-40) + " more." : ""))], flags: MessageFlags.IsComponentsV2 });
+          "**Staff tracked:** " + users.length + " · **Meeting hour goal:** " + passed + "\n**Weekly target:** " + req.minutes + " minutes\n\n" + lines.join("\n") + (users.length > 40 ? "\n…and " + (users.length-40) + " more." : ""))], flags: MessageFlags.IsComponentsV2 });
       }
       if(cmd==="adjust-activity"){
         if(!(await gate(i,"activity")))return;const {found,record:u}=await resolveTarget(i),action=i.options.getString("action"),type=i.options.getString("type"),amount=i.options.getInteger("amount"),field=type==="minutes"?"activityMinutes":"activitySessions",all=type==="minutes"?"activityMinutesAllTime":"activitySessionsAllTime",old=u[field];
