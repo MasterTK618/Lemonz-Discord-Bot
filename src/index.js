@@ -66,6 +66,8 @@ const commands = [
   ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
   new SlashCommandBuilder().setName("punish").setDescription("Issue a staff punishment").addStringOption(o=>o.setName("type").setDescription("Punishment type").setRequired(true).addChoices({name:"Reminder",value:"warn"},{name:"Strike",value:"strike"},{name:"Demotion",value:"demotion"},{name:"Termination",value:"termination"})).addStringOption(o=>o.setName("reason").setDescription("Reason").setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).addBooleanOption(o=>o.setName("change_rank").setDescription("True changes their rank; False only records it").setRequired(false)).addStringOption(o=>o.setName("rank").setDescription("Rank to assign when change_rank is True").setAutocomplete(true).setRequired(false)).toJSON(),
   new SlashCommandBuilder().setName("history").setDescription("View a member punishment history").addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
+  new SlashCommandBuilder().setName("leave").setDescription("Submit a staff leave").addStringOption(o=>o.setName("user").setDescription("Optional member; blank means yourself").setRequired(false)).addStringOption(o=>o.setName("reason").setDescription("Reason for leave").setRequired(true)).addStringOption(o=>o.setName("start").setDescription("Start date YYYY-MM-DD").setRequired(true)).addStringOption(o=>o.setName("end").setDescription("End date YYYY-MM-DD").setRequired(true)).toJSON(),
+  new SlashCommandBuilder().setName("leave-manage").setDescription("Manage staff leaves").addStringOption(o=>o.setName("action").setDescription("Action").setRequired(true).addChoices({name:"Current leaves",value:"current"},{name:"End a leave early",value:"end"},{name:"Leave history",value:"history"})).addStringOption(o=>o.setName("user").setDescription("Optional member; required to end a leave").setRequired(false)).toJSON(),
   targetOptions(new SlashCommandBuilder().setName("remove-punishment").setDescription("Remove one or more punishments from a member").addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true))).toJSON(),
   new SlashCommandBuilder().setName("help").setDescription("View Lemonz bot commands and instructions").toJSON(),
   new SlashCommandBuilder().setName("settings").setDescription("Open Lemonz settings").toJSON()
@@ -91,7 +93,10 @@ function panel() {
     {label:"📊 Activity",value:"activity",description:"Who can use activity commands"},
     {label:"🏅 Ranking",value:"ranking",description:"Who can change Roblox ranks"},
     {label:"⚖️ Punishments",value:"punishments",description:"Who can issue punishments and view history"},
-    {label:"⚙️ Settings access",value:"settings",description:"Who can open this panel"}
+    {label:"⚙️ Settings access",value:"settings",description:"Who can open this panel"},
+    {label:"🌿 Submit own leave",value:"leave_self",description:"Who can submit their own leave"},
+    {label:"📝 Submit leave for others",value:"leave_others",description:"Who can submit leave for someone else"},
+    {label:"📚 Manage leaves",value:"leave_manage",description:"Who can view history and end leaves"}
   );
   const logs=new ButtonBuilder().setCustomId("cfg_logs").setLabel("Log channels").setStyle(ButtonStyle.Secondary);
   const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("Activity targets").setStyle(ButtonStyle.Secondary);
@@ -170,6 +175,34 @@ client.on("interactionCreate", async i => {
         db.raw().pendingLinks[i.user.id] = { robloxId: found.id, username: found.username, code, createdAt: Date.now(), expiresAt: Date.now() + 15 * 60 * 1000 };
         await db.save();
         return sendReply(i, { content: "🔗 **Link your Roblox account — Step 1 of 2**\n\nWe found **" + found.username + "**. To prove this account belongs to you:\n\n1. Copy the verification code below.\n2. Open your Roblox profile and edit the **About** section.\n3. Paste the code into your About section and save.\n4. Return here and run `/link` again with the same Roblox username.\n\n**Your emoji verification code:**\n**" + code + "**\n\n⏳ This code expires in 15 minutes. Do not share it with anyone.", ephemeral: true });
+      }
+      if(cmd==="leave"){
+        const input=i.options.getString("user"),reason=i.options.getString("reason").trim(),start=i.options.getString("start"),end=i.options.getString("end");
+        const validDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+        if(!validDate(start)||!validDate(end))return sendReply(i,{content:"Use valid dates in YYYY-MM-DD format.",ephemeral:true});
+        if(end<start)return sendReply(i,{content:"The end date cannot be before the start date.",ephemeral:true});
+        const other=Boolean(input);if(!(await gate(i,other?"leave_others":"leave_self")))return;
+        let robloxId=null,discordId=null,username,key;
+        if(!other){discordId=i.user.id;robloxId=db.raw().discordLinks[discordId]||null;const u=robloxId?db.allUsers().find(x=>x.robloxId===String(robloxId)):null;username=u?.username||i.user.username;key=robloxId?"roblox:"+robloxId:"discord:"+discordId;}
+        else {const m=input.trim().match(/^<@!?(\d{17,20})>$/);if(m){discordId=m[1];const du=await client.users.fetch(discordId).catch(()=>null);if(!du)throw new Error("Discord user not found.");robloxId=db.raw().discordLinks[discordId]||null;const u=robloxId?db.allUsers().find(x=>x.robloxId===String(robloxId)):null;username=u?.username||du.username;key=robloxId?"roblox:"+robloxId:"discord:"+discordId;}else{const f=await roblox.lookupUser(input.trim());robloxId=String(f.id);username=f.username;key="roblox:"+robloxId;const u=db.allUsers().find(x=>x.robloxId===robloxId);discordId=(u?.discordIds||[]).find(id=>db.raw().discordLinks[id]===robloxId)||null;}}
+        const all=db.raw().leaves||(db.raw().leaves={}),records=all[key]||(all[key]=[]);
+        const now=Date.now(),existing=records.find(x=>!["completed","ended"].includes(x.status)&&Date.parse(x.endDate+"T23:59:59.999Z")>=now);
+        if(existing)return sendReply(i,{content:"This member already has a scheduled or active leave.",ephemeral:true});
+        const leaveRecord={id:crypto.randomBytes(8).toString("hex"),robloxId,discordId,username,reason,startDate:start,endDate:end,status:"scheduled",submittedBy:i.user.id,submittedAt:new Date().toISOString(),endedAt:null,endedBy:null};
+        records.push(leaveRecord);refreshLeaveStatuses();await db.save();
+        const e=embed("🌿 Leave Submitted","**Staff member:** "+clean(username)+"\n**Reason:** "+clean(reason)+"\n**Dates:** "+start+" to "+end+"\n**Status:** "+leaveRecord.status+"\n**Submitted by:** <@"+i.user.id+">");
+        await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
+      }
+      if(cmd==="leave-manage"){
+        if(!(await gate(i,"leave_manage")))return;
+        refreshLeaveStatuses();
+        const action=i.options.getString("action"),input=i.options.getString("user");let key=null,name=null;
+        if(input){const m=input.trim().match(/^<@!?(\d{17,20})>$/);if(m){const id=m[1],rid=db.raw().discordLinks[id];key=rid?"roblox:"+rid:"discord:"+id;name=(await client.users.fetch(id).catch(()=>null))?.username||"Discord user";}else{const f=await roblox.lookupUser(input.trim());key="roblox:"+f.id;name=f.username;}}
+        const rows=Object.entries(db.raw().leaves||{}).flatMap(([k,v])=>(v||[]).map(x=>({...x,_key:k}))).filter(x=>!key||x._key===key).sort((x,y)=>x.startDate.localeCompare(y.startDate));
+        if(action==="end"){if(!key)return sendReply(i,{content:"Specify the staff member in the user option.",ephemeral:true});const target=rows.filter(x=>!["completed","ended"].includes(x.status)).pop();if(!target)return sendReply(i,{content:"No scheduled or active leave was found.",ephemeral:true});const rec=db.raw().leaves[target._key].find(x=>x.id===target.id);rec.status="ended";rec.originalEndDate=rec.endDate;rec.endDate=new Date().toISOString().slice(0,10);rec.endedAt=new Date().toISOString();rec.endedBy=i.user.id;await db.save();const e=embed("⏹️ Leave Ended Early","**Staff member:** "+clean(rec.username)+"\n**Original end date:** "+rec.originalEndDate+"\n**Ended by:** <@"+i.user.id+">");await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});}
+        const shown=action==="current"?rows.filter(x=>["active","scheduled"].includes(x.status)):rows;
+        const lines=shown.slice(-20).reverse().map(x=>"• **"+clean(x.username)+"** — "+x.status.toUpperCase()+"\n  "+x.startDate+" to "+x.endDate+" · "+clean(x.reason)+" · Submitted by <@"+x.submittedBy+">");
+        await db.save();return sendReply(i,{components:[embed(action==="current"?"📅 Current Leaves":"📚 Leave History"+(name?" — "+clean(name):""),lines.join("\n")||(action==="current"?"No current or scheduled leaves.":"No leave history found.")+(shown.length>20?"\n…and "+(shown.length-20)+" more.":""))],flags:MessageFlags.IsComponentsV2});
       }
       if(cmd==="profile"||cmd==="activity"){
         if(cmd==="activity"&&!(await gate(i,"activity")))return;
@@ -442,6 +475,7 @@ client.on("interactionCreate", async i => {
   }
 });
 
+function refreshLeaveStatuses(){let changed=false;const now=Date.now();for(const records of Object.values(db.raw().leaves||{}))for(const x of records||[]){if(["ended","completed"].includes(x.status))continue;const start=Date.parse(x.startDate+"T00:00:00Z"),end=Date.parse(x.endDate+"T23:59:59.999Z"),status=now<start?"scheduled":now>end?"completed":"active";if(x.status!==status){x.status=status;changed=true;}}if(changed)db.save().catch(console.error);}
 function startActivityApi() {
   const server = http.createServer(async (req, res) => {
     if (req.method !== "POST" || req.url !== "/activity") { res.writeHead(404); return res.end("Not found"); }
@@ -464,6 +498,8 @@ function startActivityApi() {
 
 async function main() {
   db.load();
+  refreshLeaveStatuses();
+  setInterval(refreshLeaveStatuses,60000);
   startActivityApi();
   await client.login(process.env.DISCORD_TOKEN);
   register().catch(err => console.error("Slash-command registration failed; bot remains online:", err));
