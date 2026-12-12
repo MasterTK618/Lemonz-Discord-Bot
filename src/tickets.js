@@ -114,20 +114,32 @@ module.exports = function registerTickets(client, db, helpers) {
       if(!m.guild||m.author.bot||!m.content.startsWith("-"))return;
       const [raw,...args]=m.content.trim().slice(1).split(/\s+/),cmd=(raw||"").toLowerCase(),t=get(m.channel.id),x=cfg(m.guild.id);
       if(["support","supporthelp","rename","add","remove","claim","unclaim","escalate","esclate","close","reopen","delete"].includes(cmd)) await m.delete().catch(()=>{});
-      if(cmd==="supporthelp")return m.channel.send({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket (e.g. -rename trey)\n-add @user/@role — grant ticket access\n-remove @user/@role — remove ticket access\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen — reopen a closed ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
-      if(cmd==="support"){if(!(await helpers.canManageSettings(m.author.id)))return m.reply("You need Settings access in the main management server.");return m.channel.send(panel(x));}
+      if(cmd==="supporthelp")return m.channel.send({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket (e.g. -rename trey)\n-add @user/@role — grant ticket access\n-remove @user/@role — remove ticket access\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen <channel ID> — reopen a saved ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
+      if(cmd==="support"){if(!(await helpers.canManageSettings(m.author.id)))return m.channel.send("You need Settings access in the main management server.");return m.channel.send(panel(x));}
+      if(cmd==="reopen"){
+        if(!isStaff(m.member,x))return m.channel.send("Only ticket staff can reopen saved tickets.");
+        const targetId=(args[0]||"").replace(/[<#>]/g,"");
+        if(!/^\d{17,20}$/.test(targetId))return m.channel.send("Usage: -reopen <channel ID>");
+        const target=await m.guild.channels.fetch(targetId).catch(()=>null),ticket=get(targetId);
+        if(!target||!ticket||ticket.guildId!==m.guild.id)return m.channel.send("I couldn't find that ticket in this server.");
+        if(!ticket.closed)return m.channel.send("That ticket is already open.");
+        ticket.closed=false;ticket.reopenedAt=Date.now();
+        await target.permissionOverwrites.set(permissions(m.guild,ticket,x,!!ticket.claimedBy));
+        await syncTicketName(target,ticket);await db.save();await refreshTicketPanel(target,ticket,x);
+        return m.channel.send("Reopened <#"+target.id+">.");
+      }
       if(!t)return;
       if(cmd==="add"||cmd==="remove"){
-        if(!isStaff(m.member,x))return m.reply("Only ticket staff can change who has access.");
+        if(!isStaff(m.member,x))return m.channel.send("Only ticket staff can change who has access.");
         const rawTarget=args[0];
-        if(!rawTarget)return m.reply("Usage: -"+cmd+" @user or @role");
+        if(!rawTarget)return m.channel.send("Usage: -"+cmd+" @user or @role");
         const roleMatch=rawTarget.match(/^<@&(\d{17,20})>$/);
         const userMatch=rawTarget.match(/^<@!?(\d{17,20})>$/);
         const id=roleMatch?.[1]||userMatch?.[1];
-        if(!id)return m.reply("Please mention one user or role.");
-        if(id===t.ownerId||id===client.user.id||id===m.guild.roles.everyone.id)return m.reply("The ticket opener, @everyone, and bot access cannot be changed.");
+        if(!id)return m.channel.send("Please mention one user or role.");
+        if(id===t.ownerId||id===client.user.id||id===m.guild.roles.everyone.id)return m.channel.send("The ticket opener, @everyone, and bot access cannot be changed.");
         if(roleMatch){
-          if(!m.guild.roles.cache.has(id))return m.reply("That role is not in this server.");
+          if(!m.guild.roles.cache.has(id))return m.channel.send("That role is not in this server.");
           const key=cmd==="remove"?"removedRoles":"addedRoles",opposite=cmd==="remove"?"addedRoles":"removedRoles";
           t[key]=[...new Set([...(t[key]||[]),id])];t[opposite]=(t[opposite]||[]).filter(v=>v!==id);
           if(cmd==="remove"){await m.guild.members.fetch();for(const member of m.guild.members.cache.values())if(member.roles.cache.has(id)&&member.id!==t.ownerId){t.removedUsers=[...new Set([...(t.removedUsers||[]),member.id])];t.addedUsers=(t.addedUsers||[]).filter(v=>v!==member.id);}}
@@ -138,13 +150,13 @@ module.exports = function registerTickets(client, db, helpers) {
         await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await db.save();
         return m.channel.send((cmd==="add"?"Added ":"Completely removed access for ")+(roleMatch?"<@&"+id+">":"<@"+id+">")+".");
       }
-      if(cmd==="rename"){if(!isStaff(m.member,x))return m.reply("You cannot rename tickets.");const name=args.join("-").replace(/^#+/,"").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,90);if(!name)return m.reply("Usage: -rename trey");await syncTicketName(m.channel,t,name);return m.channel.send("Ticket renamed to <#"+m.channel.id+">.");}
-      if(cmd==="claim"){if(!isStaff(m.member,x))return m.reply("You cannot claim tickets.");if(t.claimedBy)return m.reply("Already claimed by <@"+t.claimedBy+">.");t.claimedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,true));await syncTicketName(m.channel,t);await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("🔒 Claimed by <@"+m.author.id+">. Other staff can still view this ticket, but only the opener, claimer, Directors, and Presidential team can reply.");}
-      if(cmd==="unclaim"){if(!isStaff(m.member,x))return m.reply("You cannot unclaim tickets.");if(!t.claimedBy)return m.reply("This ticket is not claimed.");if(t.claimedBy!==m.author.id&&!isSenior(m.member,x))return m.reply("Only the claimer, Directors, or Presidential team can unclaim.");t.claimedBy=null;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,false));await syncTicketName(m.channel,t);await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("Ticket unclaimed; normal staff access restored.");}
-      if(cmd==="escalate"||cmd==="esclate"){if(!isStaff(m.member,x))return m.reply("You cannot escalate tickets.");if(t.escalated)return m.reply("Already escalated.");t.escalated=true;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await db.save();return m.channel.send({content:"🚨 Escalated by <@"+m.author.id+"> "+(x.directorRoles.map(id=>"<@&"+id+">").join(" ")||"Directors role not configured."),allowedMentions:{roles:x.directorRoles}});}
-      if(cmd==="close"){if(!isStaff(m.member,x)&&m.author.id!==t.ownerId)return m.reply("Only the opener or ticket staff can close this ticket.");if(t.closed)return m.reply("Already closed.");await archive(m.guild,m.channel,t,"closed",m.author);t.closed=true;t.closedAt=Date.now();t.closedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await syncTicketName(m.channel,t);await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("🔒 Ticket closed and transcript archived. The control panel now includes Reopen and Delete.");}
-      if(cmd==="delete"){if(!isStaff(m.member,x))return m.reply("Only ticket staff can delete tickets.");await archive(m.guild,m.channel,t,"deleted",m.author);t.deleted=true;t.deletedAt=Date.now();await db.save();await m.channel.send("🗑️ Transcript archived. Deleting this channel.");setTimeout(()=>m.channel.delete("Ticket deleted by "+m.author.tag).catch(console.error),1500);}
-    }catch(e){console.error("Ticket command failed:",e);await m.reply("Ticket action failed: "+e.message).catch(()=>{});}
+      if(cmd==="rename"){if(!isStaff(m.member,x))return m.channel.send("You cannot rename tickets.");const name=args.join("-").replace(/^#+/,"").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,90);if(!name)return m.channel.send("Usage: -rename trey");await syncTicketName(m.channel,t,name);return m.channel.send("Ticket renamed to <#"+m.channel.id+">.");}
+      if(cmd==="claim"){if(!isStaff(m.member,x))return m.channel.send("You cannot claim tickets.");if(t.claimedBy)return m.channel.send("Already claimed by <@"+t.claimedBy+">.");t.claimedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,true));await syncTicketName(m.channel,t);await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("🔒 Claimed by <@"+m.author.id+">. Other staff can still view this ticket, but only the opener, claimer, Directors, and Presidential team can reply.");}
+      if(cmd==="unclaim"){if(!isStaff(m.member,x))return m.channel.send("You cannot unclaim tickets.");if(!t.claimedBy)return m.channel.send("This ticket is not claimed.");if(t.claimedBy!==m.author.id&&!isSenior(m.member,x))return m.channel.send("Only the claimer, Directors, or Presidential team can unclaim.");t.claimedBy=null;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,false));await syncTicketName(m.channel,t);await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("Ticket unclaimed; normal staff access restored.");}
+      if(cmd==="escalate"||cmd==="esclate"){if(!isStaff(m.member,x))return m.channel.send("You cannot escalate tickets.");if(t.escalated)return m.channel.send("Already escalated.");t.escalated=true;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await db.save();return m.channel.send({content:"🚨 Escalated by <@"+m.author.id+"> "+(x.directorRoles.map(id=>"<@&"+id+">").join(" ")||"Directors role not configured."),allowedMentions:{roles:x.directorRoles}});}
+      if(cmd==="close"){if(!isStaff(m.member,x)&&m.author.id!==t.ownerId)return m.channel.send("Only the opener or ticket staff can close this ticket.");if(t.closed)return m.channel.send("Already closed.");await archive(m.guild,m.channel,t,"closed",m.author);t.closed=true;t.closedAt=Date.now();t.closedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await syncTicketName(m.channel,t);await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("🔒 Ticket closed and transcript archived. The control panel now includes Reopen and Delete.");}
+      if(cmd==="delete"){if(!isStaff(m.member,x))return m.channel.send("Only ticket staff can delete tickets.");await archive(m.guild,m.channel,t,"deleted",m.author);t.deleted=true;t.deletedAt=Date.now();await db.save();await m.channel.send("🗑️ Transcript archived. Deleting this channel.");setTimeout(()=>m.channel.delete("Ticket deleted by "+m.author.tag).catch(console.error),1500);}
+    }catch(e){console.error("Ticket command failed:",e);await m.channel.send("Ticket action failed: "+e.message).catch(()=>{});}
   });
   client.on("interactionCreate",async i=>{
     try{
