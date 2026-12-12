@@ -109,9 +109,27 @@ module.exports = function registerTickets(client, db, helpers) {
     try{
       if(!m.guild||m.author.bot||!m.content.startsWith("-"))return;
       const [raw,...args]=m.content.trim().slice(1).split(/\s+/),cmd=(raw||"").toLowerCase(),t=get(m.channel.id),x=cfg(m.guild.id);
-      if(cmd==="supporthelp")return m.reply({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket (e.g. -rename trey)\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen — reopen a closed ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
+      if(cmd==="supporthelp")return m.reply({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket (e.g. -rename trey)\n-add @user/@role — grant ticket access\n-remove @user/@role — remove ticket access\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen — reopen a closed ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
       if(cmd==="support"){if(!(await helpers.canManageSettings(m.author.id)))return m.reply("You need Settings access in the main management server.");return m.channel.send(panel(x));}
       if(!t)return;
+      if(cmd==="add"||cmd==="remove"){
+        if(!isStaff(m.member,x))return m.reply("Only ticket staff can change who has access.");
+        const rawTarget=args[0];
+        if(!rawTarget)return m.reply("Usage: -"+cmd+" @user or @role");
+        const roleMatch=rawTarget.match(/^<@&(\d{17,20})>$/);
+        const userMatch=rawTarget.match(/^<@!?(\d{17,20})>$/);
+        const id=roleMatch?.[1]||userMatch?.[1];
+        if(!id)return m.reply("Please mention one user or role. Example: -"+cmd+" @executive");
+        if(id===t.ownerId||id===client.user.id)return m.reply("The ticket opener and bot access cannot be changed with this command.");
+        if(cmd==="add"){
+          const allow=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
+          if(!t.closed&&(!t.claimedBy||t.claimedBy===id||isSenior(m.member,x)))allow.push(PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles);
+          await m.channel.permissionOverwrites.edit(id,{allow,deny:[]});
+          return m.channel.send("Added "+(roleMatch?"<@&"+id+">":"<@"+id+">")+" to this ticket.");
+        }
+        await m.channel.permissionOverwrites.edit(id,{deny:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles],allow:[]});
+        return m.channel.send("Removed "+(roleMatch?"<@&"+id+">":"<@"+id+">")+" from this ticket.");
+      }
       if(cmd==="rename"){if(!isStaff(m.member,x))return m.reply("You cannot rename tickets.");const name=args.join("-").replace(/^#+/,"").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,90);if(!name)return m.reply("Usage: -rename trey");await m.channel.setName(name);return m.channel.send("Ticket renamed to <#"+m.channel.id+">.");}
       if(cmd==="claim"){if(!isStaff(m.member,x))return m.reply("You cannot claim tickets.");if(t.claimedBy)return m.reply("Already claimed by <@"+t.claimedBy+">.");t.claimedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,true));await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("🔒 Claimed by <@"+m.author.id+">. Other staff can still view this ticket, but only the opener, claimer, Directors, and Presidential team can reply.");}
       if(cmd==="unclaim"){if(!isStaff(m.member,x))return m.reply("You cannot unclaim tickets.");if(!t.claimedBy)return m.reply("This ticket is not claimed.");if(t.claimedBy!==m.author.id&&!isSenior(m.member,x))return m.reply("Only the claimer, Directors, or Presidential team can unclaim.");t.claimedBy=null;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,false));await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("Ticket unclaimed; normal staff access restored.");}
