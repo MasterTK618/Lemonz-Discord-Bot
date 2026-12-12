@@ -63,10 +63,10 @@ const commands = [
   new SlashCommandBuilder().setName("leaderboard").setDescription("View the top 12 weekly activity records").toJSON(),
   target("activity","View a member's weekly and overall activity"),
   new SlashCommandBuilder().setName("activityreport").setDescription("View activity for a staff team").addStringOption(o=>o.setName("team").setDescription("Staff team").setRequired(true).addChoices({name:"Management",value:"management"},{name:"Coordinators",value:"coordinators"},{name:"Executives",value:"executives"})).toJSON(),
-  new SlashCommandBuilder().setName("adjust-activity").setDescription("Add, subtract, or set activity").addStringOption(o=>o.setName("action").setDescription("Adjustment action").setRequired(true).addChoices({name:"Add",value:"add"},{name:"Subtract",value:"subtract"},{name:"Set",value:"set"})).addStringOption(o=>o.setName("type").setDescription("Activity type").setRequired(true).addChoices({name:"Minutes",value:"minutes"},{name:"Shifts",value:"shifts"})).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setMinValue(0).setRequired(true)).addUserOption(o=>o.setName("discord_user").setDescription("Select their Discord account").setRequired(false)).addStringOption(o=>o.setName("roblox_username").setDescription("Or enter their Roblox username").setRequired(false)).toJSON(),
+  new SlashCommandBuilder().setName("adjust-activity").setDescription("Add, subtract, or set activity").addStringOption(o=>o.setName("action").setDescription("Adjustment action").setRequired(true).addChoices({name:"Add",value:"add"},{name:"Subtract",value:"subtract"},{name:"Set",value:"set"})).addStringOption(o=>o.setName("type").setDescription("Activity type").setRequired(true).addChoices({name:"Minutes",value:"minutes"},{name:"Shifts",value:"shifts"})).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setMinValue(0).setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
   ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
   new SlashCommandBuilder().setName("punish").setDescription("Issue a staff punishment").addStringOption(o=>o.setName("type").setDescription("Punishment type").setRequired(true).addChoices({name:"Reminder",value:"warn"},{name:"Strike",value:"strike"},{name:"Demotion",value:"demotion"},{name:"Termination",value:"termination"})).addStringOption(o=>o.setName("reason").setDescription("Reason").setRequired(true)).addUserOption(o=>o.setName("discord_user").setDescription("Select their Discord account").setRequired(false)).addStringOption(o=>o.setName("roblox_username").setDescription("Or enter their Roblox username").setRequired(false)).addBooleanOption(o=>o.setName("change_rank").setDescription("True changes their rank; False only records it").setRequired(false)).addStringOption(o=>o.setName("rank").setDescription("Rank to assign when change_rank is True").setAutocomplete(true).setRequired(false)).toJSON(),
-  target("history","View a member's punishment history"),
+  new SlashCommandBuilder().setName("history").setDescription("View a member punishment history").addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
   new SlashCommandBuilder().setName("help").setDescription("View Lemonz bot commands and instructions").toJSON(),
   new SlashCommandBuilder().setName("settings").setDescription("Open Lemonz settings").toJSON()
 ];
@@ -226,12 +226,12 @@ client.on("interactionCreate", async i => {
 
       if(cmd==="punish"){
         if(!(await gate(i,"punishments")))return;
-        const discordUser=i.options.getUser("discord_user"),robloxUsername=i.options.getString("roblox_username");
-        if(Boolean(discordUser)===Boolean(robloxUsername))throw new Error("Select a Discord user to DM, or enter a Roblox username that is already linked to a Discord account.");
+        const targetInput=i.options.getString("user").trim();
+        const mentionMatch=targetInput.match(/^<@!?(\d{17,20})>$/);
         let found,record=null,recipient=null;
-        if(discordUser){recipient=discordUser;const linkedId=db.raw().discordLinks[discordUser.id];if(linkedId){record=db.allUsers().find(u=>u.robloxId===String(linkedId))||null;found={id:String(linkedId),username:record?.username||discordUser.username};}else found={id:null,username:discordUser.username};}
-        else{found=await roblox.lookupUser(robloxUsername);record=db.getUser(found.id,found.username);const linked=(record.discordIds||[]).find(id=>db.raw().discordLinks[id]===found.id);recipient=linked?await client.users.fetch(linked).catch(()=>null):null;}
-        if(!recipient)throw new Error("I could not find a Discord account to DM for that Roblox username. Select the person directly with the Discord user option, or have them link their Roblox account first.");
+        if(mentionMatch){recipient=await client.users.fetch(mentionMatch[1]).catch(()=>null);if(!recipient)throw new Error("I could not find that Discord user. Use a valid mention or enter their Roblox username.");const linkedId=db.raw().discordLinks[recipient.id];if(linkedId){record=db.allUsers().find(u=>u.robloxId===String(linkedId))||null;found={id:String(linkedId),username:record?.username||recipient.username};}else found={id:null,username:recipient.username};}
+        else{found=await roblox.lookupUser(targetInput);record=db.getUser(found.id,found.username);const linked=(record.discordIds||[]).find(id=>db.raw().discordLinks[id]===found.id);recipient=linked?await client.users.fetch(linked).catch(()=>null):null;}
+        if(!recipient)throw new Error("I found the Roblox account, but could not find a connected Discord account to DM. Enter their Discord mention instead, or have them link their Roblox account.");
         const type=i.options.getString("type"),reason=i.options.getString("reason"),change=i.options.getBoolean("change_rank"),rankId=i.options.getString("rank");
         let selected=null;
         if(change===true&&!["demotion","termination"].includes(type))return sendReply(i,{components:[embed("Rank change unavailable","The True/False rank option only applies to demotion and termination.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
@@ -256,11 +256,11 @@ client.on("interactionCreate", async i => {
         await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }      if(cmd==="history"){
         if(!(await gate(i,"punishments")))return;
-        const discordUser=i.options.getUser("discord_user"),robloxUsername=i.options.getString("roblox_username");
-        if(Boolean(discordUser)===Boolean(robloxUsername))throw new Error("Select a Discord user or enter a Roblox username.");
+        const targetInput=i.options.getString("user").trim();
+        const mentionMatch=targetInput.match(/^<@!?(\d{17,20})>$/);
         let found,record=null,entries=[];
-        if(discordUser){const linkedId=db.raw().discordLinks[discordUser.id];record=linkedId?db.allUsers().find(u=>u.robloxId===String(linkedId))||null:null;found={id:linkedId||null,username:record?.username||discordUser.username};entries=[...(db.raw().discordPunishments[discordUser.id]||[])];}
-        else{found=await roblox.lookupUser(robloxUsername);record=db.allUsers().find(u=>u.robloxId===String(found.id))||null;if(record)entries.push(...(record.punishments||[]));}
+        if(mentionMatch){const discordUser=await client.users.fetch(mentionMatch[1]).catch(()=>null);if(!discordUser)throw new Error("I could not find that Discord user.");const linkedId=db.raw().discordLinks[discordUser.id];record=linkedId?db.allUsers().find(u=>u.robloxId===String(linkedId))||null:null;found={id:linkedId||null,username:record?.username||discordUser.username};entries=[...(db.raw().discordPunishments[discordUser.id]||[])];}
+        else{found=await roblox.lookupUser(targetInput);record=db.allUsers().find(u=>u.robloxId===String(found.id))||null;if(record)entries.push(...(record.punishments||[]));}
         if(record){for(const strike of (record.strikes||[])){if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});}}
         entries.sort((x,y)=>new Date(y.at)-new Date(x.at));
         const lines=entries.slice(0,20).map(x=>"• **"+clean(x.type||"Punishment")+"** — "+clean(x.reason||"No reason")+" · <t:"+Math.floor(new Date(x.at).getTime()/1000)+":d>"+(x.expiresAt?" · Expires <t:"+Math.floor(new Date(x.expiresAt).getTime()/1000)+":d>":""));
