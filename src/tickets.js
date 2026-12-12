@@ -93,7 +93,7 @@ module.exports = function registerTickets(client, db, helpers) {
         await db.save();return i.reply({content:"Ticket panel and ticket messages saved.",ephemeral:true});
       }
       if(i.isRoleSelectMenu()&&i.customId.startsWith("ticket_cfg_roles:")){
-        if(!helpers.canManageSettings(i.member))return i.reply({content:"Settings access required.",ephemeral:true});const key=i.customId.split(":")[1],x=cfg(i.guildId);
+        if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});const key=i.customId.split(":")[1],x=cfg(i.guildId);
         if(key.startsWith("ping_"))x.pings[key.slice(5)]=i.values;else{const map={support:"supportRoles",directors:"directorRoles",presidential:"presidentialRoles",executives:"executiveRoles"};if(!map[key])return i.reply({content:"Unknown setting.",ephemeral:true});x[map[key]]=i.values;}
         await db.save();return i.reply({content:"Ticket roles saved.",ephemeral:true});
       }
