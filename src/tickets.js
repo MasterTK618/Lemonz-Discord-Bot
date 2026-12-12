@@ -45,16 +45,34 @@ module.exports = function registerTickets(client, db, helpers) {
   const panel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Choose the type of support you need").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji})));
     const card=embed(x.panelTitle||"Contact Information",(x.panelMessage||"🍋 Lemonz features a variety of support systems. Choose the type of support you need below.")+"\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+x.ticketMessages[v]).join("\n\n"));
-    card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL("https://media.discordapp.net/attachments/1581110223278440588/1581360100101328946/lemonz_support.png?ex=6b1ed3dc&is=6b1d825c&hm=f42da870b4e8c0f50052d7af7f19af792027073a70f81db85a1dc50cea48b112&format=webp&quality=lossless&width=768&height=256").setDescription("Lemonz Utilities Support")));
+    card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL("https://cdn.discordapp.com/attachments/1581110223278440588/1581360100101328946/lemonz_support.png").setDescription("Lemonz Utilities Support")));
     return {components:[card.addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
   };
   const settingsPanel = x => {
-    const menu=new StringSelectMenuBuilder().setCustomId("ticket_cfg_select").setPlaceholder("Choose a ticket setting").addOptions(
-      {label:"Support team roles",value:"support"},{label:"Director roles",value:"directors"},{label:"Presidential roles",value:"presidential"},{label:"Executive roles",value:"executives"},
-      {label:"General Support pings",value:"ping_general"},{label:"Relations pings",value:"ping_relations"},{label:"Staffing pings",value:"ping_staffing"},
-      {label:"Ticket categories",value:"categories"},{label:"Transcript channel",value:"transcript"});
-    const edit = new ButtonBuilder().setCustomId("ticket_cfg_edit_panel").setLabel("Edit panel and ticket messages").setStyle(ButtonStyle.Secondary);
-    return {components:[embed("Ticket Settings","**Support:** "+(x.supportRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Directors:** "+(x.directorRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Presidential:** "+(x.presidentialRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Executives:** "+(x.executiveRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Transcript:** "+(x.transcriptChannel?"<#"+x.transcriptChannel+">":"Not set")+"\n\nChoose a setting below. Role and channel settings are per-server.").addActionRowComponents(new ActionRowBuilder().addComponents(menu)).addActionRowComponents(new ActionRowBuilder().addComponents(edit))],flags:MessageFlags.IsComponentsV2};
+    const menu=new StringSelectMenuBuilder().setCustomId("ticket_cfg_select").setPlaceholder("Select what you want to configure").addOptions(
+      {label:"Support staff roles",value:"support",description:"Who can access and assist with tickets"},
+      {label:"Director roles",value:"directors",description:"Senior access and escalation notifications"},
+      {label:"Presidential roles",value:"presidential",description:"Senior ticket access"},
+      {label:"Executive roles",value:"executives",description:"Standard executive ticket access"},
+      {label:"General Support ping",value:"ping_general",description:"Roles notified for General Support"},
+      {label:"Relations ping",value:"ping_relations",description:"Roles notified for Relations"},
+      {label:"Staffing ping",value:"ping_staffing",description:"Roles notified for Staffing"},
+      {label:"Ticket categories",value:"categories",description:"Choose where each ticket type is created"},
+      {label:"Transcript channel",value:"transcript",description:"Where closed-ticket transcripts are saved"});
+    const edit=new ButtonBuilder().setCustomId("ticket_cfg_edit_panel").setLabel("Edit panel messages").setStyle(ButtonStyle.Primary);
+    const summary=[
+      "**Staff access**",
+      "Support: "+(x.supportRoles.length?x.supportRoles.map(id=>"<@&"+id+">").join(", "):"Not configured"),
+      "Directors: "+(x.directorRoles.length?x.directorRoles.map(id=>"<@&"+id+">").join(", "):"Not configured"),
+      "Presidential: "+(x.presidentialRoles.length?x.presidentialRoles.map(id=>"<@&"+id+">").join(", "):"Not configured"),
+      "Executives: "+(x.executiveRoles.length?x.executiveRoles.map(id=>"<@&"+id+">").join(", "):"Not configured"),
+      "",
+      "**Transcript archive**",
+      x.transcriptChannel?"<#"+x.transcriptChannel+">":"Not configured",
+      "",
+      "Choose one setting from the menu. Changes save automatically."
+    ].join("\n");
+    return {components:[embed("🎟️ Ticket Settings",summary).addActionRowComponents(new ActionRowBuilder().addComponents(menu)).addActionRowComponents(new ActionRowBuilder().addComponents(edit))],flags:MessageFlags.IsComponentsV2};
   };
   client.on("messageCreate",async m=>{
     try{
