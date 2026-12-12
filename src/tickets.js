@@ -1,0 +1,92 @@
+const { ActionRowBuilder, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, PermissionFlagsBits, MessageFlags, AttachmentBuilder } = require("discord.js");
+module.exports = function registerTickets(client, db, helpers) {
+  const { embed } = helpers;
+  const kinds = { general:{label:"General Support",emoji:"🌿"}, relations:{label:"Relations Inquiries",emoji:"🤝"}, staffing:{label:"Staffing Tickets",emoji:"🍋"} };
+  const cfg = id => db.settings(id).tickets;
+  const records = () => db.raw().tickets || (db.raw().tickets = {});
+  const get = id => records()[id];
+  const has = (m, ids) => !!m && (m.id === m.guild.ownerId || m.permissions.has(PermissionFlagsBits.Administrator) || (ids||[]).some(id=>m.roles.cache.has(id)));
+  const isStaff = (m,c) => has(m,[...c.supportRoles,...c.directorRoles,...c.presidentialRoles,...c.executiveRoles]);
+  const isSenior = (m,c) => has(m,[...c.directorRoles,...c.presidentialRoles]);
+  const permissions = (guild,t,c,claimed) => {
+    const out = [{id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},{id:t.ownerId,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]}];
+    if (claimed && t.claimedBy) out.push({id:t.claimedBy,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]});
+    const visible = claimed ? [...c.directorRoles,...c.presidentialRoles] : [...c.supportRoles,...c.directorRoles,...c.presidentialRoles,...c.executiveRoles];
+    for (const id of new Set(visible)) out.push({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]});
+    out.push({id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.AttachFiles]});
+    if(t.escalated) for(const id of c.executiveRoles) out.push({id,deny:[PermissionFlagsBits.ViewChannel]});
+    if(t.closed) for(const id of [t.ownerId,...(t.claimedBy?[t.claimedBy]:[]),...visible]) out.push({id,deny:[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles]});
+    return out;
+  };
+  const makeTranscript = async channel => {
+    const messages=[]; let before;
+    for(let n=0;n<10;n++){const batch=await channel.messages.fetch({limit:100,...(before?{before}:{})}).catch(()=>null);if(!batch?.size)break;const page=[...batch.values()].sort((a,b)=>a.createdTimestamp-b.createdTimestamp);messages.unshift(...page);before=page[0].id;if(batch.size<100)break;}
+    const text=messages.map(m=>"["+new Date(m.createdTimestamp).toISOString()+"] "+m.author.tag+": "+(m.content||"[attachment/embed]")+" "+[...m.attachments.values()].map(a=>a.url).join(" ")).join("\n")||"No messages.";
+    return new AttachmentBuilder(Buffer.from(text,"utf8"),{name:channel.name+"-transcript.txt"});
+  };
+  const archive = async (guild,channel,t,action,user) => {
+    const file=await makeTranscript(channel), dest=c(guild.id).transcriptChannel?await guild.channels.fetch(c(guild.id).transcriptChannel).catch(()=>null):null;
+    if(dest?.isTextBased()) await dest.send({content:"Ticket transcript: "+channel.name+" | "+action+" by <@"+user.id+"> | Opened by <@"+t.ownerId+">",files:[file]});
+    else await channel.send({content:"Transcript generated. Set a transcript channel in /settings to archive transcripts separately.",files:[file]});
+  };
+  const panel = x => {
+    const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Choose the type of support you need").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji})));
+    return {components:[embed(x.panelTitle||"Contact Information",(x.panelMessage||"🍋 Lemonz features a variety of support systems. Choose the ticket type below.")+"\n\n"+Object.entries(kinds).map(([v,k])=>"**"+k.emoji+" "+k.label+"**\n"+x.ticketMessages[v]).join("\n\n")).addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
+  };
+  const settingsPanel = x => {
+    const menu=new StringSelectMenuBuilder().setCustomId("ticket_cfg_select").setPlaceholder("Choose a ticket setting").addOptions(
+      {label:"Support team roles",value:"support"},{label:"Director roles",value:"directors"},{label:"Presidential roles",value:"presidential"},{label:"Executive roles",value:"executives"},
+      {label:"General Support pings",value:"ping_general"},{label:"Relations pings",value:"ping_relations"},{label:"Staffing pings",value:"ping_staffing"},
+      {label:"Ticket categories",value:"categories"},{label:"Transcript channel",value:"transcript"});
+    return {components:[embed("Ticket Settings","**Support:** "+(x.supportRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Directors:** "+(x.directorRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Presidential:** "+(x.presidentialRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Executives:** "+(x.executiveRoles.map(id=>"<@&"+id+">").join(", ")||"Not set")+"\n**Transcript:** "+(x.transcriptChannel?"<#"+x.transcriptChannel+">":"Not set")+"\n\nChoose a setting below. Role and channel settings are per-server.").addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
+  };
+  client.on("messageCreate",async m=>{
+    try{
+      if(!m.guild||m.author.bot||!m.content.startsWith("-"))return;
+      const [raw,...args]=m.content.trim().slice(1).split(/\s+/),cmd=(raw||"").toLowerCase(),t=get(m.channel.id),x=cfg(m.guild.id);
+      if(cmd==="supporthelp")return m.reply({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
+      if(cmd==="support"){if(!helpers.canManageSettings(m.member))return m.reply("You need Settings access in the main management server.");return m.channel.send(panel(x));}
+      if(!t)return;
+      if(cmd==="rename"){if(!isStaff(m.member,x))return m.reply("You cannot rename tickets.");const name=args.join("-").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").slice(0,80);if(!name)return m.reply("Usage: -rename new-name");await m.channel.setName(name.startsWith("ticket-")?name:"ticket-"+name);return m.channel.send("Ticket renamed by <@"+m.author.id+">.");}
+      if(cmd==="claim"){if(!isStaff(m.member,x))return m.reply("You cannot claim tickets.");if(t.claimedBy)return m.reply("Already claimed by <@"+t.claimedBy+">.");t.claimedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,true));await db.save();return m.channel.send("🔒 Claimed by <@"+m.author.id+">. Only the opener, claimer, Directors, and Presidential team can view this ticket.");}
+      if(cmd==="unclaim"){if(!isStaff(m.member,x))return m.reply("You cannot unclaim tickets.");if(!t.claimedBy)return m.reply("This ticket is not claimed.");if(t.claimedBy!==m.author.id&&!isSenior(m.member,x))return m.reply("Only the claimer, Directors, or Presidential team can unclaim.");t.claimedBy=null;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,false));await db.save();return m.channel.send("Ticket unclaimed; normal staff access restored.");}
+      if(cmd==="escalate"){if(!isStaff(m.member,x))return m.reply("You cannot escalate tickets.");if(t.escalated)return m.reply("Already escalated.");t.escalated=true;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await db.save();return m.channel.send({content:"🚨 Escalated by <@"+m.author.id+"> "+(x.directorRoles.map(id=>"<@&"+id+">").join(" ")||"Directors role not configured."),allowedMentions:{roles:x.directorRoles}});}
+      if(cmd==="close"){if(!isStaff(m.member,x)&&m.author.id!==t.ownerId)return m.reply("Only the opener or ticket staff can close this ticket.");if(t.closed)return m.reply("Already closed.");await archive(m.guild,m.channel,t,"closed",m.author);t.closed=true;t.closedAt=Date.now();t.closedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await db.save();return m.channel.send("🔒 Ticket closed. Transcript archived. Use -delete to remove this channel.");}
+      if(cmd==="delete"){if(!isStaff(m.member,x))return m.reply("Only ticket staff can delete tickets.");await archive(m.guild,m.channel,t,"deleted",m.author);await m.channel.send("🗑️ Transcript archived. Deleting this channel.");setTimeout(()=>m.channel.delete("Ticket deleted by "+m.author.tag).catch(console.error),1500);}
+    }catch(e){console.error("Ticket command failed:",e);await m.reply("Ticket action failed: "+e.message).catch(()=>{});}
+  });
+  client.on("interactionCreate",async i=>{
+    try{
+      if(i.isStringSelectMenu()&&i.customId==="lemonz_ticket_open"){
+        await i.deferReply({ephemeral:true});const kind=i.values[0],item=kinds[kind],x=cfg(i.guildId);if(!item)return i.editReply("Unknown ticket type.");
+        const existing=Object.entries(records()).find(([id,t])=>t.guildId===i.guildId&&t.ownerId===i.user.id&&!t.closed&&!t.deleted);if(existing)return i.editReply("You already have an open ticket: <#"+existing[0]+">.");
+        const number=x.nextNumber||1;x.nextNumber=number+1;const parentId=x.categories[kind],parent=parentId?await i.guild.channels.fetch(parentId).catch(()=>null):null;
+        const overwrites=[{id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},{id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]}];
+        for(const id of new Set([...x.supportRoles,...x.directorRoles,...x.presidentialRoles,...x.executiveRoles]))overwrites.push({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]});
+        overwrites.push({id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.AttachFiles]});
+        const channel=await i.guild.channels.create({name:"ticket-"+number,type:ChannelType.GuildText,...(parent?.type===ChannelType.GuildCategory?{parent:parent.id}:{}),permissionOverwrites:overwrites,topic:item.label+" | Opened by "+i.user.tag+" ("+i.user.id+")"});
+        const t={guildId:i.guildId,ownerId:i.user.id,kind,number,openedAt:Date.now(),claimedBy:null,escalated:false,closed:false,deleted:false};records()[channel.id]=t;await db.save();
+        const pings=x.pings[kind]||[];await channel.send({content:"<@"+i.user.id+"> "+pings.map(id=>"<@&"+id+">").join(" "),allowedMentions:{users:[i.user.id],roles:pings}});
+        await channel.send({components:[embed(item.emoji+" "+item.label,x.ticketMessages[kind]+"\n\nPlease explain your inquiry and include any relevant details. A member of our team will assist you as soon as possible.")],flags:MessageFlags.IsComponentsV2});
+        return i.editReply("Your ticket has been created: <#"+channel.id+">.");
+      }
+      if(i.isButton()&&i.customId==="cfg_tickets"){if(!helpers.canManageSettings(i.member))return i.reply({content:"Settings access required.",ephemeral:true});return i.reply({...settingsPanel(cfg(i.guildId)),ephemeral:true});}
+      if(i.isStringSelectMenu()&&i.customId==="ticket_cfg_select"){
+        if(!helpers.canManageSettings(i.member))return i.reply({content:"Settings access required.",ephemeral:true});
+        const v=i.values[0],rolePicker=new RoleSelectMenuBuilder().setCustomId("ticket_cfg_roles:"+v).setPlaceholder("Select roles in this server").setMinValues(0).setMaxValues(25);
+        const keys=["support","directors","presidential","executives","ping_general","ping_relations","ping_staffing"];
+        if(keys.includes(v))return i.reply({components:[embed("Ticket Role Settings","Select one or more roles. Selecting none clears the setting.").addActionRowComponents(new ActionRowBuilder().addComponents(rolePicker))],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+        if(v==="categories"){const menu=new StringSelectMenuBuilder().setCustomId("ticket_cfg_kind").setPlaceholder("Choose ticket type").addOptions(...Object.entries(kinds).map(([value,k])=>({label:k.label,value})));return i.reply({components:[embed("Ticket Categories","Choose which ticket type to configure.") .addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2,ephemeral:true});}
+        if(v==="transcript"){const pick=new ChannelSelectMenuBuilder().setCustomId("ticket_cfg_transcript").setPlaceholder("Select transcript channel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);return i.reply({components:[embed("Transcript Channel","Choose where transcripts are archived.") .addActionRowComponents(new ActionRowBuilder().addComponents(pick))],flags:MessageFlags.IsComponentsV2,ephemeral:true});}
+      }
+      if(i.isRoleSelectMenu()&&i.customId.startsWith("ticket_cfg_roles:")){
+        if(!helpers.canManageSettings(i.member))return i.reply({content:"Settings access required.",ephemeral:true});const key=i.customId.split(":")[1],x=cfg(i.guildId);
+        if(key.startsWith("ping_"))x.pings[key.slice(5)]=i.values;else{const map={support:"supportRoles",directors:"directorRoles",presidential:"presidentialRoles",executives:"executiveRoles"};if(!map[key])return i.reply({content:"Unknown setting.",ephemeral:true});x[map[key]]=i.values;}
+        await db.save();return i.reply({content:"Ticket roles saved.",ephemeral:true});
+      }
+      if(i.isStringSelectMenu()&&i.customId==="ticket_cfg_kind"){const kind=i.values[0],pick=new ChannelSelectMenuBuilder().setCustomId("ticket_cfg_parent:"+kind).setPlaceholder("Select category").setChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1);return i.reply({components:[embed("Parent Category","New "+kinds[kind].label+" tickets will be created in this category.") .addActionRowComponents(new ActionRowBuilder().addComponents(pick))],flags:MessageFlags.IsComponentsV2,ephemeral:true});}
+      if(i.isChannelSelectMenu()&&i.customId.startsWith("ticket_cfg_parent:")){const kind=i.customId.split(":")[1];if(!kinds[kind])return i.reply({content:"Unknown ticket type.",ephemeral:true});cfg(i.guildId).categories[kind]=i.values[0];await db.save();return i.reply({content:"Ticket category saved.",ephemeral:true});}
+      if(i.isChannelSelectMenu()&&i.customId==="ticket_cfg_transcript"){cfg(i.guildId).transcriptChannel=i.values[0];await db.save();return i.reply({content:"Transcript channel saved.",ephemeral:true});}
+    }catch(e){console.error("Ticket interaction failed:",e);if(i.deferred||i.replied)await i.followUp({content:"Ticket action failed: "+e.message,ephemeral:true}).catch(()=>{});else await i.reply({content:"Ticket action failed: "+e.message,ephemeral:true}).catch(()=>{});}
+  });
+};
