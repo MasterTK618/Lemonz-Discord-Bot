@@ -162,11 +162,12 @@ client.on("interactionCreate", async i => {
           await db.save();
           return sendReply(i, { content: "✅ **Verification successful!**\nYour Discord account is now linked to Roblox user **" + found.username + "**. You can now use your staff commands.", ephemeral: true });
         }
-        const code = "🍋 LEMONZ-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+        const verificationEmojis = ["🍋","🌟","🍀","🍉","🍒","⭐","🎈","🧸","🌈","🍓","🦋","🌻"];
+         const code = Array.from(crypto.randomBytes(6), byte => verificationEmojis[byte % verificationEmojis.length]).join(" ");
         db.getUser(found.id, found.username);
         db.raw().pendingLinks[i.user.id] = { robloxId: found.id, username: found.username, code, createdAt: Date.now(), expiresAt: Date.now() + 15 * 60 * 1000 };
         await db.save();
-        return sendReply(i, { content: "🔗 **Link your Roblox account — Step 1 of 2**\n\nWe found **" + found.username + "**. To prove this account belongs to you:\n\n1. Copy the verification code below.\n2. Open your Roblox profile and edit the **About** section.\n3. Paste the code into your About section and save.\n4. Return here and run `/link` again with the same Roblox username.\n\n**Your verification code:**\n`" + code + "`\n\n⏳ This code expires in 15 minutes. Do not share it with anyone.", ephemeral: true });
+        return sendReply(i, { content: "🔗 **Link your Roblox account — Step 1 of 2**\n\nWe found **" + found.username + "**. To prove this account belongs to you:\n\n1. Copy the verification code below.\n2. Open your Roblox profile and edit the **About** section.\n3. Paste the code into your About section and save.\n4. Return here and run `/link` again with the same Roblox username.\n\n**Your emoji verification code:**\n**" + code + "**\n\n⏳ This code expires in 15 minutes. Do not share it with anyone.", ephemeral: true });
       }
       if(cmd==="profile"||cmd==="activity"){
         if(cmd==="activity"&&!(await gate(i,"activity")))return;
