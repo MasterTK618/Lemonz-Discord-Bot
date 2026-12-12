@@ -327,7 +327,7 @@ client.on("interactionCreate", async i => {
       }
       if(cmd==="remove-punishment"){
         if(!(await gate(i,"punishments")))return;
-        const targetInput=i.options.getString("user").trim(),mentionMatch=targetInput.match(/^<@!?(\\d{17,20})>$/);
+        const targetInput=i.options.getString("user").trim(),mentionMatch=targetInput.match(/^<@!?(\d{17,20})>$/);
         let found,record=null,recipientId=null,entries=[];
         if(mentionMatch){
           const discordUser=await client.users.fetch(mentionMatch[1]).catch(()=>null);
@@ -336,7 +336,7 @@ client.on("interactionCreate", async i => {
           const linkedId=db.raw().discordLinks[discordUser.id];
           record=linkedId?db.allUsers().find(u=>u.robloxId===String(linkedId))||null:null;
           found={id:linkedId||null,username:record?.username||discordUser.username};
-          entries=db.raw().discordPunishments[discordUser.id]||[];
+          entries=record?(record.punishments||[]):(db.raw().discordPunishments[discordUser.id]||[]);
         }else{
           found=await roblox.lookupUser(targetInput);
           record=db.allUsers().find(u=>u.robloxId===String(found.id))||null;
@@ -403,7 +403,7 @@ client.on("interactionCreate", async i => {
         entries=record.punishments||[];
         for(const strike of (record.strikes||[]))if(!entries.some(p=>p.type==="strike"&&p.reason===strike.reason&&p.at===strike.at))entries.push({...strike,type:"strike"});
       }else if(kind==="d"){
-        if(!/^\\d{17,20}$/.test(key))throw new Error("Invalid Discord user reference.");
+        if(!/^\d{17,20}$/.test(key))throw new Error("Invalid Discord user reference.");
         entries=db.raw().discordPunishments[key]||[];
       }else throw new Error("Invalid punishment selection.");
       const chosen=new Set(i.values),removed=entries.filter(p=>chosen.has(p.id));
