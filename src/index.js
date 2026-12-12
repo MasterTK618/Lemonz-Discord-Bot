@@ -10,7 +10,7 @@ const {
 const db = require("./store");
 const roblox = require("./roblox");
 const YELLOW = 0xF5D66F;
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 
 const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Utilities"));
 async function headshotEmbed(title, description, robloxId) {
@@ -130,10 +130,11 @@ function panel() {
   const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("Weekly hour goal").setStyle(ButtonStyle.Secondary);const session=new ButtonBuilder().setCustomId("cfg_session").setLabel("Session settings").setStyle(ButtonStyle.Secondary);
   const teams=new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff teams").setStyle(ButtonStyle.Secondary);
   const messages=new ButtonBuilder().setCustomId("cfg_messages").setLabel("Punishment messages").setStyle(ButtonStyle.Secondary);
+  const tickets=new ButtonBuilder().setCustomId("cfg_tickets").setLabel("Ticket settings").setStyle(ButtonStyle.Secondary);
   const screen=embed("Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category, including leave access.\n**🗂️ Log channels** — leave events are sent to this server\u2019s Activity Logs channel; ranking and punishment logs use their own channels.\n**⏱️ Weekly hour goal** — set the weekly minutes target.\n**📣 Session settings** — choose the announcement channel and customize the shift notice.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(activity,session,teams));
-  screen.addActionRowComponents(new ActionRowBuilder().addComponents(logs,messages));
+  screen.addActionRowComponents(new ActionRowBuilder().addComponents(logs,messages,tickets));
   return {components:[screen],flags:MessageFlags.IsComponentsV2};
 }
 
@@ -546,6 +547,16 @@ client.on("interactionCreate", async i => {
     else await i.reply({components:[embed("❌ Request failed",err.message)],flags:MessageFlags.IsComponentsV2,ephemeral:true}).catch(() => {});
   }
 });
+
+const registerTickets = require("./tickets");
+registerTickets(client, db, { embed, authorityGuildId, canManageSettings: async userId => {
+  if (!authorityGuildId) return false;
+  const guild = await client.guilds.fetch(authorityGuildId).catch(() => null);
+  if (!guild) return false;
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) return false;
+  return member.id === guild.ownerId || member.permissions.has(PermissionFlagsBits.Administrator) || (db.settings(authorityGuildId).permissions.settings || []).some(id => member.roles.cache.has(id));
+} });
 
 function refreshLeaveStatuses(){let changed=false;const now=Date.now();for(const records of Object.values(db.raw().leaves||{}))for(const x of records||[]){if(["ended","completed"].includes(x.status))continue;const start=Date.parse(x.startDate+"T00:00:00Z"),end=Date.parse(x.endDate+"T23:59:59.999Z"),status=now<start?"scheduled":now>end?"completed":"active";if(x.status!==status){x.status=status;changed=true;}}if(changed)db.save().catch(console.error);}
 function startActivityApi() {
