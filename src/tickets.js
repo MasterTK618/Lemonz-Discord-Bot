@@ -45,9 +45,9 @@ module.exports = function registerTickets(client, db, helpers) {
   };
   const bannerUrl="https://cdn.discordapp.com/attachments/1581110223278440588/1581360100101328946/lemonz_support.png";
   const descriptions={
-    general:"Have a question about Lemonz, need help at the restaurant, or experiencing an issue? Open a General Support ticket and our team will be happy to assist. Please provide as much detail as possible and allow our staff time to respond.",
-    relations:"Interested in partnering with Lemonz, have an affiliate question, or need assistance with an existing alliance? Open a Relations ticket to speak with our Relations team.",
-    staffing:"Need to report a staff concern, rule violation, exploiter, or possible staff misconduct? Open a Staffing ticket and provide clear details and any relevant evidence. Reports are handled privately."
+    general:"For questions, restaurant assistance, or help with a Lemonz service. Tell us what you need and our team will get back to you.",
+    relations:"For affiliate applications, partnership enquiries, or questions about an existing alliance. Our Relations team will assist you.",
+    staffing:"For staff concerns, rule violations, or reports involving misconduct. Please include relevant details so Staff Management can review your report."
   };
   const panel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Select a ticket category").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji,description:descriptions[v].slice(0,100)})));
@@ -56,15 +56,19 @@ module.exports = function registerTickets(client, db, helpers) {
     return {components:[card.addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
   };
   const ticketControls = (t,x) => {
-    const claim=new ButtonBuilder().setCustomId("ticket_action:claim").setLabel(t.claimedBy?"Claimed":"Claim").setEmoji("🔒").setStyle(ButtonStyle.Primary).setDisabled(!!t.claimedBy||t.closed);
-    const close=new ButtonBuilder().setCustomId(t.closed?"ticket_action:reopen":"ticket_action:close").setLabel(t.closed?"Reopen":"Close").setEmoji(t.closed?"🔓":"🔒").setStyle(t.closed?ButtonStyle.Success:ButtonStyle.Secondary);
-    const del=new ButtonBuilder().setCustomId("ticket_action:delete").setLabel("Delete").setEmoji("🗑️").setStyle(ButtonStyle.Danger);
+    const claim=new ButtonBuilder().setCustomId("ticket_action:claim").setLabel(t.claimedBy?"Claimed":"Claim Ticket").setEmoji("🔒").setStyle(ButtonStyle.Primary).setDisabled(!!t.claimedBy||t.closed);
+    const close=new ButtonBuilder().setCustomId(t.closed?"ticket_action:reopen":"ticket_action:close").setLabel(t.closed?"Reopen":"Close Ticket").setEmoji(t.closed?"🔓":"🔒").setStyle(t.closed?ButtonStyle.Success:ButtonStyle.Secondary);
+    const del=new ButtonBuilder().setCustomId("ticket_action:delete").setLabel("Delete Ticket").setEmoji("🗑️").setStyle(ButtonStyle.Danger);
     return new ActionRowBuilder().addComponents(claim,close,del);
   };
   const ticketWelcome = (t,x,item) => {
-    const state=t.closed?"🔒 **This ticket is closed.** Use Reopen if further discussion is needed.":"🟢 **This ticket is open.** Please explain your inquiry below.";
-    const claimLine=t.claimedBy?"\n\n**Claimed by:** <@"+t.claimedBy+">":"";
-    const card=embed(item.emoji+" "+item.label,"Hello <@"+t.ownerId+">! Thank you for contacting Lemonz Support.\n\n"+(x.ticketMessages[t.kind]||descriptions[t.kind])+"\n\n**Please remember:**\n• Explain your inquiry clearly and include relevant details.\n• Attach screenshots or evidence when helpful.\n• Be patient while our team reviews your ticket.\n\n"+state+claimLine+"\n\n-# Lemonz Utilities · Support Department");
+    const status=t.closed?"🔒 Closed":"🟢 Open";
+    const claim=t.claimedBy?"\n**Assigned to:** <@"+t.claimedBy+">":"";
+    const card=embed("Lemonz | "+item.label,
+      "Thank you for contacting Lemonz. <@"+t.ownerId+">\n\n"+
+      (x.ticketMessages[t.kind]||descriptions[t.kind])+
+      "\n\n**Ticket details**\nStatus: "+status+claim+
+      "\n\nPlease describe your enquiry below. If you have screenshots or other relevant information, attach them here. A member of the team will respond when available.\n\n-# Lemonz Support");
     card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl).setDescription("Lemonz Support")));
     return {components:[card.addActionRowComponents(ticketControls(t,x))],flags:MessageFlags.IsComponentsV2};
   };
@@ -155,7 +159,7 @@ module.exports = function registerTickets(client, db, helpers) {
         const channel=await i.guild.channels.create({name:"ticket-"+number,type:ChannelType.GuildText,...(parent?.type===ChannelType.GuildCategory?{parent:parent.id}:{}),permissionOverwrites:overwrites,topic:item.label+" | Opened by "+i.user.tag+" ("+i.user.id+")"});
         const t={guildId:i.guildId,ownerId:i.user.id,kind,number,openedAt:Date.now(),claimedBy:null,escalated:false,closed:false,deleted:false};records()[channel.id]=t;await db.save();
         const pings=x.pings[kind]||[];await channel.send({content:"<@"+i.user.id+"> "+pings.map(id=>"<@&"+id+">").join(" "),allowedMentions:{users:[i.user.id],roles:pings}});
-        const welcome=await channel.send(ticketWelcome(t,x,item));t.panelMessageId=welcome.id;await db.save();
+        const welcome=await channel.send(ticketWelcome(t,x,item));t.panelMessageId=welcome.id;await db.save();await welcome.pin().catch(err=>console.error("Could not pin ticket control panel; check Manage Messages permission:",err.message));
         return i.editReply("Your ticket has been created: <#"+channel.id+">.");
       }
       if(i.isButton()&&i.customId==="cfg_tickets"){if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});return i.reply({...settingsPanel(cfg(i.guildId)),ephemeral:true});}
