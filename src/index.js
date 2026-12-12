@@ -422,7 +422,7 @@ client.on("interactionCreate", async i => {
       if (!(await allowed(i, "settings"))) return i.reply({ components:[embed("🔒 Settings access required","You cannot edit activity requirements.")], flags:MessageFlags.IsComponentsV2, ephemeral:true });
       const req = db.settings(i.guildId).requirements;
       const modal = new ModalBuilder().setCustomId("cfg_activity_modal:" + i.guildId).setTitle("Weekly activity requirements");
-      const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Weekly hour goal (e.g. 1.5)").setStyle(TextInputStyle.Short).setRequired(true).setValue(String((req.minutes/60).toFixed(2).replace(/0+$/,"").replace(/\\.$/,""))).setMaxLength(6);
+      const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Weekly hour goal (e.g. 1.5)").setStyle(TextInputStyle.Short).setRequired(true).setValue(String((req.minutes/60).toFixed(2).replace(/\\.?0+$/,""))).setMaxLength(6);
       modal.addComponents(new ActionRowBuilder().addComponents(minutes));
       return i.showModal(modal);
     }
