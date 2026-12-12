@@ -190,15 +190,8 @@ client.on("interactionCreate", async i => {
         const found = await roblox.lookupUser(i.options.getString("username"));
         const pending = db.raw().pendingLinks[i.user.id];
         if (pending && pending.robloxId === found.id && pending.expiresAt > Date.now()) {
-          if (!await roblox.verifyBio(found.id, pending.code)) {
-            return sendReply(i, { content: "🔐 **Verification not complete yet**\n\n1. Open your Roblox profile.\n2. Edit your About section and paste this exact code:\n\n**" + pending.code + "**\n\n3. Save your profile.\n4. Return here and run `/link` again with the same username.\n\nYour code expires in 15 minutes.", ephemeral: true });
-          }
-          const record = db.getUser(found.id, found.username);
-          if (!record.discordIds.includes(i.user.id)) record.discordIds.push(i.user.id);
-          db.raw().discordLinks[i.user.id] = found.id;
-          delete db.raw().pendingLinks[i.user.id];
-          await db.save();
-          return sendReply(i, { content: "✅ **Verification successful!**\nYour Discord account is now linked to Roblox user **" + found.username + "**. You can now use your staff commands.", ephemeral: true });
+          const verifyButton = new ButtonBuilder().setCustomId("link_verify").setLabel("Check Roblox Bio").setStyle(ButtonStyle.Success);
+          return sendReply(i, { components: [embed("🔐 Verify your Roblox account", "We found **" + found.username + "**. Add this exact emoji code to your Roblox profile's About section, save it, then press **Check Roblox Bio** below.\\n\\n**Your verification code:**\\n**" + pending.code + "**\\n\\n⏳ This code expires in 15 minutes.").addActionRowComponents(new ActionRowBuilder().addComponents(verifyButton))], flags: MessageFlags.IsComponentsV2, ephemeral: true });
         }
         const verificationEmojis = ["🍋","🌟","🍀","🍉","🍒","⭐","🎈","🧸","🌈","🍓","🦋","🌻"];
          const code = Array.from(crypto.randomBytes(6), byte => verificationEmojis[byte % verificationEmojis.length]).join(" ");
@@ -320,9 +313,7 @@ client.on("interactionCreate", async i => {
         let notice=db.settings(i.guildId).punishmentMessages?.[type]||"A Lemonz staffing notice has been issued.\n\nReason: {reason}";
         const replacements={"{user}":"<@"+recipient.id+">","{username}":found.username,"{reason}":reason,"{issuer}":i.user.username,"{rank}":"Unchanged","{strike_number}":String(strikeNumber||""),"{date}":issuedAt.toLocaleDateString("en-US"),"{expires}":expiresAt?expiresAt.toLocaleDateString("en-US"):"Does not expire","{appeal_link}":"https://forms.gle/NqVb2jDMGs6WWFoUA"};
         for(const [key,value] of Object.entries(replacements))notice=notice.replaceAll(key,value);
-        const noticeLines=notice.split("\\n"),noticeTitle=(noticeLines.shift()||"🍋 Lemonz Notice").replace(/^#+\\s*/,"");
-        const noticeBody=noticeLines.filter(line=>!line.includes("**Reason:**")&&!line.includes("**Strike:**")&&!line.includes("expire")&&!line.includes("expires")&&!line.includes("Appeal Form:")&&!line.includes("Click Here!")).join("\\n").trim();
-        const dmText="## "+noticeTitle+"\\n"+noticeBody+"\\n\\n**Reason**\\n"+reason+"\\n\\n**Expiration Date**\\n"+(expiresAt?expiresAt.toLocaleDateString("en-US",{year:"numeric",month:"long",day:"numeric"}):"Does not expire")+(type==="strike"?"\\n\\n**Strike:** "+strikeNumber+"/2":"")+"\\n\\n-# Sent by: "+i.user.username+" | Lemonz Utilities";
+        const dmText=notice.trim()+"\\n\\n-# Sent by: "+i.user.username+" | Lemonz Utilities";
         const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(dmText));
         try{await recipient.send({components:[dm],flags:MessageFlags.IsComponentsV2});}catch{throw new Error("The official notice could not be delivered by DM. No punishment or rank change was saved. Ask the user to enable DMs and try again.");}
         const punishment={id:crypto.randomBytes(8).toString("hex"),type,reason,by:i.user.id,issuer:i.user.username,at:issuedAt.toISOString(),expiresAt:expiresAt?expiresAt.toISOString():null,evidenceUrl:evidence?.url||null,evidenceName:evidence?.name||null,discordUserId:recipient.id,username:found.username};
@@ -379,6 +370,26 @@ client.on("interactionCreate", async i => {
       }
     }
 
+    if(i.isButton() && i.customId === "link_verify"){
+      await i.deferReply({ephemeral:true});
+      const pending=db.raw().pendingLinks[i.user.id];
+      if(!pending)return sendReply(i,{content:"There is no pending Roblox verification. Run `/link` again to start.",ephemeral:true});
+      if(pending.expiresAt<=Date.now()){
+        delete db.raw().pendingLinks[i.user.id];await db.save();
+        return sendReply(i,{content:"Your verification code expired. Run `/link` again to get a new code.",ephemeral:true});
+      }
+      const verified=await roblox.verifyBio(pending.robloxId,pending.code);
+      if(!verified){
+        const verifyButton=new ButtonBuilder().setCustomId("link_verify").setLabel("Check Roblox Bio").setStyle(ButtonStyle.Success);
+        return sendReply(i,{components:[embed("🔐 Verification not detected yet","I couldn't find the exact code in your Roblox About section. Make sure you saved it, then press **Check Roblox Bio** again.\\n\\n**Code:**\\n**"+pending.code+"**").addActionRowComponents(new ActionRowBuilder().addComponents(verifyButton))],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      }
+      const record=db.getUser(pending.robloxId,pending.username);
+      if(!record.discordIds.includes(i.user.id))record.discordIds.push(i.user.id);
+      db.raw().discordLinks[i.user.id]=String(pending.robloxId);
+      delete db.raw().pendingLinks[i.user.id];
+      await db.save();
+      return sendReply(i,{components:[embed("✅ Roblox account linked","Your Discord account is now linked to **"+clean(pending.username)+"**. You can now use your staff commands.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+    }
     if(i.isStringSelectMenu()&&i.customId.startsWith("remove_punishments:")){
       await i.deferReply({ephemeral:true});
       if(!(await gate(i,"punishments")))return;
