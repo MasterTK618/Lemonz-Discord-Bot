@@ -32,7 +32,7 @@ module.exports = function registerTickets(client, db, helpers) {
       const manuallyAdded=(t.addedRoles||[]).includes(id);
       const mayChat=!t.closed&&(!claimed||!t.claimedBy||senior);
       put(id,hiddenByEscalation||manuallyRemoved?[]:view,hiddenByEscalation||manuallyRemoved?[PermissionFlagsBits.ViewChannel]:mayChat?[]:chat);
-      if(manuallyAdded)put(id,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
+      if(manuallyAdded&&!hiddenByEscalation&&!manuallyRemoved)put(id,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
     }
     for(const id of (t.removedUsers||[]))put(id,[],[...view,...chat]);
     for(const id of (t.addedUsers||[]))put(id,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
