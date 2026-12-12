@@ -26,7 +26,8 @@ module.exports = function registerTickets(client, db, helpers) {
   const archive = async (guild,channel,t,action,user) => {
     const file=await makeTranscript(channel), dest=cfg(guild.id).transcriptChannel?await guild.channels.fetch(cfg(guild.id).transcriptChannel).catch(()=>null):null;
     if(dest?.isTextBased()) await dest.send({content:"Ticket transcript: "+channel.name+" | "+action+" by <@"+user.id+"> | Opened by <@"+t.ownerId+">",files:[file]});
-    else await channel.send({content:"Transcript generated. Set a transcript channel in /settings to archive transcripts separately.",files:[file]});
+    else if(action==="deleted") throw new Error("Set a transcript archive channel in /settings → Ticket settings before deleting tickets. The channel has not been deleted.");
+    else await channel.send({content:"Transcript generated. Set a transcript channel in /settings → Ticket settings to archive it separately.",files:[file]});
   };
   const panel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Choose the type of support you need").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji})));
@@ -72,7 +73,7 @@ module.exports = function registerTickets(client, db, helpers) {
       }
       if(i.isButton()&&i.customId==="cfg_tickets"){if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});return i.reply({...settingsPanel(cfg(i.guildId)),ephemeral:true});}
       if(i.isStringSelectMenu()&&i.customId==="ticket_cfg_select"){
-        if(!helpers.canManageSettings(i.user.id))return i.reply({content:"Settings access required.",ephemeral:true});
+        if(!(await helpers.canManageSettings(i.user.id)))return i.reply({content:"Settings access required.",ephemeral:true});
         const v=i.values[0],rolePicker=new RoleSelectMenuBuilder().setCustomId("ticket_cfg_roles:"+v).setPlaceholder("Select roles in this server").setMinValues(0).setMaxValues(25);
         const keys=["support","directors","presidential","executives","ping_general","ping_relations","ping_staffing"];
         if(keys.includes(v))return i.reply({components:[embed("Ticket Role Settings","Select one or more roles. Selecting none clears the setting.").addActionRowComponents(new ActionRowBuilder().addComponents(rolePicker))],flags:MessageFlags.IsComponentsV2,ephemeral:true});
