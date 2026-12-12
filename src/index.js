@@ -422,7 +422,7 @@ client.on("interactionCreate", async i => {
       if (!(await allowed(i, "settings"))) return i.reply({ components:[embed("🔒 Settings access required","You cannot edit activity requirements.")], flags:MessageFlags.IsComponentsV2, ephemeral:true });
       const req = db.settings(i.guildId).requirements;
       const modal = new ModalBuilder().setCustomId("cfg_activity_modal:" + i.guildId).setTitle("Weekly activity requirements");
-      const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Required minutes per week").setStyle(TextInputStyle.Short).setRequired(true).setValue(String(req.minutes)).setMaxLength(5);
+      const minutes = new TextInputBuilder().setCustomId("minutes").setLabel("Weekly hour goal (e.g. 1.5)").setStyle(TextInputStyle.Short).setRequired(true).setValue(String((req.minutes/60).toFixed(2).replace(/0+$/,"").replace(/\\.$/,""))).setMaxLength(6);
       modal.addComponents(new ActionRowBuilder().addComponents(minutes));
       return i.showModal(modal);
     }
@@ -430,9 +430,9 @@ client.on("interactionCreate", async i => {
       await i.deferReply({ ephemeral: true });
       if (!(await allowed(i, "settings"))) return sendReply(i, { content: "Settings access required.", ephemeral: true });
       const guildId = i.customId.split(":")[1];
-      const minutes = Number(i.fields.getTextInputValue("minutes"));
-      if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) return sendReply(i,{content:"Enter a whole number from 0–10080 minutes.",ephemeral:true});
-      db.settings(guildId).requirements={minutes};await db.save();
+      const hours=Number(i.fields.getTextInputValue("minutes"));
+      if (!Number.isFinite(hours) || hours < 0 || hours > 168) return sendReply(i,{content:"Enter a number from 0–168 hours.",ephemeral:true});
+      const minutes=Math.round(hours*60);db.settings(guildId).requirements={minutes};await db.save();
       return sendReply(i,{components:[embed("Weekly hour goal saved","Weekly target: **"+(minutes/60).toFixed(1)+" hours** ("+minutes+" minutes).")],flags:MessageFlags.IsComponentsV2});
     }
     if(i.isButton()&&i.customId==="cfg_session"){
