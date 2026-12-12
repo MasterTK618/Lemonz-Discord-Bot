@@ -9,13 +9,26 @@ module.exports = function registerTickets(client, db, helpers) {
   const isStaff = (m,c) => has(m,[...c.supportRoles,...c.directorRoles,...c.presidentialRoles,...c.executiveRoles]);
   const isSenior = (m,c) => has(m,[...c.directorRoles,...c.presidentialRoles]);
   const permissions = (guild,t,c,claimed) => {
-    const out = [{id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},{id:t.ownerId,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]}];
-    if (claimed && t.claimedBy) out.push({id:t.claimedBy,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]});
-    const visible = claimed ? [...c.directorRoles,...c.presidentialRoles] : [...c.supportRoles,...c.directorRoles,...c.presidentialRoles,...(t.escalated?[]:c.executiveRoles)];
-    for (const id of new Set(visible)) out.push({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]});
-    out.push({id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.AttachFiles]});
-    if(t.closed) for(const id of [t.ownerId,...(t.claimedBy?[t.claimedBy]:[]),...visible]) out.push({id,deny:[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles]});
-    return out;
+    const map = new Map();
+    const put = (id,allow=[],deny=[]) => {
+      const item=map.get(id)||{id,allow:[],deny:[]};
+      item.allow=[...new Set([...item.allow,...allow])];
+      item.deny=[...new Set([...item.deny,...deny])];
+      map.set(id,item);
+    };
+    put(guild.roles.everyone.id,[],[PermissionFlagsBits.ViewChannel]);
+    const userAllow=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
+    const userDeny=t.closed?[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles]:[];
+    if(!t.closed)userAllow.push(PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles);
+    put(t.ownerId,userAllow,userDeny);
+    if(claimed&&t.claimedBy)put(t.claimedBy,userAllow,userDeny);
+    const visible=claimed?[...c.directorRoles,...c.presidentialRoles]:[...c.supportRoles,...c.directorRoles,...c.presidentialRoles,...(t.escalated?[]:c.executiveRoles)];
+    const roleAllow=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
+    const roleDeny=t.closed?[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles]:[];
+    if(!t.closed)roleAllow.push(PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles);
+    for(const id of new Set(visible))put(id,roleAllow,roleDeny);
+    put(client.user.id,[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.AttachFiles]);
+    return [...map.values()];
   };
   const makeTranscript = async channel => {
     const messages=[]; let before;
