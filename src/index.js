@@ -302,7 +302,7 @@ client.on("interactionCreate", async i => {
         if(record){record.punishments.push(punishment);if(type==="strike")record.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:issuedAt.toISOString(),expiresAt:expiresAt.getTime()});}
         else db.raw().discordPunishments[recipient.id]=[...discordEntries,punishment];
         await db.save();
-        const e=await headshotEmbed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>"+(expiresTimestamp?"\nExpires: <t:"+expiresTimestamp+":F>":"")+"\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **Delivered**\nIssued by: <@"+i.user.id+">",found.id);
+        const e=await headshotEmbed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>"+(expiresTimestamp?"\nExpires: <t:"+expiresTimestamp+":F>":"")+"\nDM: **Delivered**\nIssued by: <@"+i.user.id+">",found.id);
         await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
       if(cmd==="remove-punishment"){
