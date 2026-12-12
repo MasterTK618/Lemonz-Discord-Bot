@@ -3,7 +3,7 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, ContainerBuilder, TextDisplayBuilder, MessageFlags,
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, SectionBuilder, ThumbnailBuilder,
   RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType,
   ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits
 } = require("discord.js");
@@ -13,6 +13,14 @@ const YELLOW = 0xF5D66F;
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
 
 const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Utilities"));
+async function headshotEmbed(title, description, robloxId) {
+  const url = robloxId ? await roblox.getHeadshot(robloxId).catch(() => null) : null;
+  if (!url) return embed(title, description);
+  const section = new SectionBuilder()
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Utilities"))
+    .setThumbnailAccessory(new ThumbnailBuilder().setURL(url).setDescription("Roblox profile headshot"));
+  return new ContainerBuilder().setAccentColor(YELLOW).addSectionComponents(section);
+}
 const clean = s => String(s || "").replace(/[<>@]/g, "");
 const tracked = q => db.allUsers().find(u => u.robloxId === String(q).toLowerCase() || u.username.toLowerCase() === String(q).toLowerCase());
 const authorityGuildId = process.env.DISCORD_GUILD_ID_1;
@@ -194,7 +202,7 @@ client.on("interactionCreate", async i => {
         if(existing)return sendReply(i,{content:"This member already has a scheduled or active leave.",ephemeral:true});
         const leaveRecord={id:crypto.randomBytes(8).toString("hex"),robloxId,discordId,username,reason,startDate:start,endDate:end,status:"scheduled",submittedBy:i.user.id,submittedAt:new Date().toISOString(),endedAt:null,endedBy:null};
         records.push(leaveRecord);refreshLeaveStatuses();await db.save();
-        const e=embed("🌿 Leave Submitted","**Staff member:** "+clean(username)+"\n**Reason:** "+clean(reason)+"\n**Dates:** "+start+" to "+end+"\n**Status:** "+leaveRecord.status+"\n**Submitted by:** <@"+i.user.id+">");
+        const e=await headshotEmbed("🌿 Leave Submitted","**Staff member:** "+clean(username)+"\n**Reason:** "+clean(reason)+"\n**Dates:** "+start+" to "+end+"\n**Status:** "+leaveRecord.status+"\n**Submitted by:** <@"+i.user.id+">",robloxId);
         await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
       if(cmd==="leave-manage"){
@@ -203,7 +211,7 @@ client.on("interactionCreate", async i => {
         const action=i.options.getString("action"),input=i.options.getString("user");let key=null,name=null;
         if(input){const m=input.trim().match(/^<@!?(\d{17,20})>$/);if(m){const id=m[1],rid=db.raw().discordLinks[id];key=rid?"roblox:"+rid:"discord:"+id;name=(await client.users.fetch(id).catch(()=>null))?.username||"Discord user";}else{const f=await roblox.lookupUser(input.trim());key="roblox:"+f.id;name=f.username;}}
         const rows=Object.entries(db.raw().leaves||{}).flatMap(([k,v])=>(v||[]).map(x=>({...x,_key:k}))).filter(x=>!key||x._key===key).sort((x,y)=>x.startDate.localeCompare(y.startDate));
-        if(action==="end"){if(!key)return sendReply(i,{content:"Specify the staff member in the user option.",ephemeral:true});const target=rows.filter(x=>!["completed","ended"].includes(x.status)).pop();if(!target)return sendReply(i,{content:"No scheduled or active leave was found.",ephemeral:true});const rec=db.raw().leaves[target._key].find(x=>x.id===target.id);rec.status="ended";rec.originalEndDate=rec.endDate;rec.endDate=new Date().toISOString().slice(0,10);rec.endedAt=new Date().toISOString();rec.endedBy=i.user.id;await db.save();const e=embed("⏹️ Leave Ended Early","**Staff member:** "+clean(rec.username)+"\n**Original end date:** "+rec.originalEndDate+"\n**Ended by:** <@"+i.user.id+">");await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});}
+        if(action==="end"){if(!key)return sendReply(i,{content:"Specify the staff member in the user option.",ephemeral:true});const target=rows.filter(x=>!["completed","ended"].includes(x.status)).pop();if(!target)return sendReply(i,{content:"No scheduled or active leave was found.",ephemeral:true});const rec=db.raw().leaves[target._key].find(x=>x.id===target.id);rec.status="ended";rec.originalEndDate=rec.endDate;rec.endDate=new Date().toISOString().slice(0,10);rec.endedAt=new Date().toISOString();rec.endedBy=i.user.id;await db.save();const e=await headshotEmbed("⏹️ Leave Ended Early","**Staff member:** "+clean(rec.username)+"\n**Original end date:** "+rec.originalEndDate+"\n**Ended by:** <@"+i.user.id+">",rec.robloxId);await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});}
         const shown=action==="current"?rows.filter(x=>["active","scheduled"].includes(x.status)):rows;
         const lines=shown.slice(-20).reverse().map(x=>"• **"+clean(x.username)+"** — "+x.status.toUpperCase()+"\n  "+x.startDate+" to "+(x.originalEndDate||x.endDate)+" · "+clean(x.reason)+" · Submitted by <@"+x.submittedBy+">"+(x.endedAt?" · Ended early by <@"+x.endedBy+">":""));
         await db.save();return sendReply(i,{components:[embed(action==="current"?"📅 Current Leaves":"📚 Leave History"+(name?" — "+clean(name):""),lines.join("\n")||(action==="current"?"No current or scheduled leaves.":"No leave history found.")+(shown.length>20?"\n…and "+(shown.length-20)+" more.":""))],flags:MessageFlags.IsComponentsV2});
@@ -246,7 +254,7 @@ client.on("interactionCreate", async i => {
       if(cmd==="adjust-activity"){
         if(!(await gate(i,"activity")))return;const {found,record:u}=await resolveTarget(i),action=i.options.getString("action"),type=i.options.getString("type"),amount=i.options.getInteger("amount"),field=type==="minutes"?"activityMinutes":"activitySessions",all=type==="minutes"?"activityMinutesAllTime":"activitySessionsAllTime",old=u[field];
         const next=action==="add"?old+amount:action==="subtract"?Math.max(0,old-amount):amount,delta=next-old;u[field]=next;u[all]=Math.max(0,u[all]+delta);await db.save();
-        const e=embed("🛠️ Activity Updated","**"+clean(found.username)+"**\n"+type+": **"+old+" → "+next+"**\nAction: **"+action+"**\nBy: <@"+i.user.id+">");await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
+        const e=await headshotEmbed("🛠️ Activity Updated","**"+clean(found.username)+"**\n"+type+": **"+old+" → "+next+"**\nAction: **"+action+"**\nBy: <@"+i.user.id+">",found.id);await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
       if (["promote", "demote", "setrank"].includes(cmd)) {
         if (!(await gate(i, "ranking"))) return;
@@ -258,7 +266,7 @@ client.on("interactionCreate", async i => {
         const u = db.getUser(found.id, found.username);
         u.rankHistory.push({ action: cmd, roleId, by: i.user.id, at: new Date().toISOString() });
         await db.save();
-        const e = embed("Group Rank Changed", "**" + found.username + "**\nAction: **" + cmd + "**\nNew rank: **" + clean(selectedRole.name) + "** (rank " + selectedRole.rank + ")\nBy: <@" + i.user.id + ">");
+        const e = await headshotEmbed("Group Rank Changed", "**" + found.username + "**\nAction: **" + cmd + "**\nNew rank: **" + clean(selectedRole.name) + "** (rank " + selectedRole.rank + ")\nBy: <@" + i.user.id + ">", found.id);
         await log(i.guild, "ranking", e);
         return sendReply(i, { components: [e], flags: MessageFlags.IsComponentsV2 });
       }
@@ -294,7 +302,7 @@ client.on("interactionCreate", async i => {
         if(record){record.punishments.push(punishment);if(type==="strike")record.strikes.push({id:crypto.randomBytes(3).toString("hex").toUpperCase(),reason,by:i.user.id,at:issuedAt.toISOString(),expiresAt:expiresAt.getTime()});}
         else db.raw().discordPunishments[recipient.id]=[...discordEntries,punishment];
         await db.save();
-        const e=embed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>"+(expiresTimestamp?"\nExpires: <t:"+expiresTimestamp+":F>":"")+"\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **Delivered**\nIssued by: <@"+i.user.id+">");
+        const e=await headshotEmbed("Punishment Recorded","**"+clean(found.username)+"** (<@"+recipient.id+">)\nType: **"+type+"**\nReason: "+clean(reason)+"\nIssued: <t:"+issuedTimestamp+":F>"+(expiresTimestamp?"\nExpires: <t:"+expiresTimestamp+":F>":"")+"\nRank changed: **"+(selected?"True — "+clean(selected.name):"False")+"**\nDM: **Delivered**\nIssued by: <@"+i.user.id+">",found.id);
         await log(i.guild,"punishments",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
       if(cmd==="remove-punishment"){
