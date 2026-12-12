@@ -87,7 +87,7 @@ const commands = [
   new SlashCommandBuilder().setName("link").setDescription("Link and verify your Roblox account").addStringOption(o => o.setName("username").setDescription("Your Roblox username").setRequired(true)).toJSON(),
   target("profile","View a member profile"),
   new SlashCommandBuilder().setName("leaderboard").setDescription("View the top 12 weekly activity records").toJSON(),
-  new SlashCommandBuilder().setName("session").setDescription("Announce a shift session").addIntegerOption(o=>o.setName("duration").setDescription("How long the shift will last, in minutes").setMinValue(1).setMaxValue(1440).setRequired(true)).toJSON(),
+  new SlashCommandBuilder().setName("session").setDescription("Announce a shift session").addIntegerOption(o=>o.setName("duration").setDescription("How long the shift will last, in minutes").setMinValue(1).setMaxValue(1440).setRequired(true)).addUserOption(o=>o.setName("cohost").setDescription("Optional co-host (shown only in the session log)").setRequired(false)).toJSON(),
   new SlashCommandBuilder().setName("activityreport").setDescription("View activity for a staff team").addStringOption(o=>o.setName("team").setDescription("Staff team").setRequired(true).addChoices({name:"Management",value:"management"},{name:"Coordinators",value:"coordinators"},{name:"Executives",value:"executives"})).toJSON(),
   new SlashCommandBuilder().setName("adjust-activity").setDescription("Add, subtract, or set activity").addStringOption(o=>o.setName("action").setDescription("Adjustment action").setRequired(true).addChoices({name:"Add",value:"add"},{name:"Subtract",value:"subtract"},{name:"Set",value:"set"})).addStringOption(o=>o.setName("type").setDescription("Activity type").setRequired(true).addChoices({name:"Minutes",value:"minutes"},{name:"Shifts",value:"shifts"})).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setMinValue(0).setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
   ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
@@ -209,7 +209,7 @@ client.on("interactionCreate", async i => {
       }
       if(cmd==="session"){
         if(!(await gate(i,"session_host")))return;
-        const duration=i.options.getInteger("duration"),cfg=db.settings(i.guildId).session;
+        const duration=i.options.getInteger("duration"),cohost=i.options.getUser("cohost"),cfg=db.settings(i.guildId).session;
         if(!cfg.channel)return sendReply(i,{components:[embed("Session channel not set","Open `/settings` → Session settings and choose an announcement channel first.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
         const channel=await i.guild.channels.fetch(cfg.channel).catch(()=>null);
         if(!channel?.isTextBased()||!channel.send)return sendReply(i,{components:[embed("Invalid session channel","Choose a text channel in `/settings` → Session settings.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
@@ -218,6 +218,8 @@ client.on("interactionCreate", async i => {
         const sent=await channel.send({components:[notice],flags:MessageFlags.IsComponentsV2,allowedMentions:{users:[i.user.id]}});
         const session={guildId:i.guildId,channelId:channel.id,messageId:sent.id,deleteAt:Date.now()+duration*60000};
         db.raw().sessions=db.raw().sessions||[];db.raw().sessions.push(session);await db.save();scheduleSessionDeletion(session);
+        const sessionLog=embed("📣 Shift Session Hosted","**Host:** <@"+i.user.id+">\n**Co-host:** "+(cohost?"<@"+cohost.id+">":"None")+"\n**Duration:** "+duration+" minutes\n**Announcement channel:** <#"+channel.id+">\n**Announcement:** [Jump to shift notice]("+sent.url+")");
+        await log(i.guild,"sessions",sessionLog);
         return sendReply(i,{components:[embed("Shift announced","Your shift notice was posted in <#"+channel.id+"> and will be deleted in **"+duration+" minutes**.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
       }
       if(cmd==="leave"){
@@ -505,7 +507,7 @@ client.on("interactionCreate", async i => {
     if(i.isButton()&&i.customId==="cfg_logs"){
       await i.deferReply({ephemeral:true});
       if(!(await allowed(i,"settings")))return sendReply(i,{components:[embed("🔒 Settings access required","Your Server 1 role does not have settings access.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
-      const menu=new StringSelectMenuBuilder().setCustomId("cfg_log_category").setPlaceholder("Choose a log category").addOptions({label:"📊 Activity logs (includes leaves)",value:"activity"},{label:"🏅 Ranking logs",value:"ranking"},{label:"⚖️ Punishment logs",value:"punishments"});
+      const menu=new StringSelectMenuBuilder().setCustomId("cfg_log_category").setPlaceholder("Choose a log category").addOptions({label:"📊 Activity logs (includes leaves)",value:"activity"},{label:"🏅 Ranking logs",value:"ranking"},{label:"⚖️ Punishment logs",value:"punishments"},{label:"📣 Session logs",value:"sessions"});
       return sendReply(i,{components:[embed("🗂️ Log channels","Choose which category to configure. Each category has its own channel in this server.").addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2});
     }
     if(i.isStringSelectMenu()&&i.customId==="cfg_log_category"){
@@ -518,7 +520,7 @@ client.on("interactionCreate", async i => {
       await i.deferReply({ephemeral:true});
       if(!(await allowed(i,"settings")))return sendReply(i,{components:[embed("🔒 Settings access required","You cannot edit log channels.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
       const category=i.customId.split(":")[1];
-      if(!["activity","ranking","punishments"].includes(category))return sendReply(i,{components:[embed("⚠️ Invalid category","Choose a valid log category.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
+      if(!["activity","ranking","punishments","sessions"].includes(category))return sendReply(i,{components:[embed("⚠️ Invalid category","Choose a valid log category.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
       const cfg=db.settings(i.guildId);cfg.logChannels[category]=i.values[0];await db.save();
       return sendReply(i,{components:[embed("✅ Log channel saved","The "+category+" log channel has been updated for this server.")],flags:MessageFlags.IsComponentsV2});
     }
