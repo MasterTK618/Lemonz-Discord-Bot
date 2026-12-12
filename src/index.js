@@ -102,7 +102,7 @@ function panel() {
   const activity=new ButtonBuilder().setCustomId("cfg_activity").setLabel("Activity targets").setStyle(ButtonStyle.Secondary);
   const teams=new ButtonBuilder().setCustomId("cfg_teams").setLabel("Staff teams").setStyle(ButtonStyle.Secondary);
   const messages=new ButtonBuilder().setCustomId("cfg_messages").setLabel("Punishment messages").setStyle(ButtonStyle.Secondary);
-  const screen=embed("Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category.\n**🗂️ Log channels** — separate activity, ranking, and punishment logs for this server.\n**⏱️ Activity targets** — weekly minutes and shifts for this server.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
+  const screen=embed("Lemonz Settings","Choose a section below.\n\n**🔐 Permissions** — set Server 1 roles for each command category, including leave access.\n**🗂️ Log channels** — leave events are sent to this server\u2019s Activity Logs channel; ranking and punishment logs use their own channels.\n**⏱️ Activity targets** — weekly minutes and shifts for this server.\n**👥 Staff teams** — assign Server 1 roles to Management, Coordinators, and Executives.\n**✉️ Punishment messages** — customize the DM for each punishment type.");
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(activity,teams));
   screen.addActionRowComponents(new ActionRowBuilder().addComponents(logs,messages));
@@ -143,13 +143,17 @@ client.on("interactionCreate", async i => {
           "`/profile` — View rank, team, shifts, and minutes.",
           "`/promote`, `/demote`, `/setrank` — Change a Roblox group rank.",
           "",
+          "**Leaves**",
+          "`/leave` — Submit your own leave, or submit one for another staff member if permitted.",
+          "`/leave-manage` — View current leaves, end a leave early, or view leave history.",
+          "",
           "**Punishments**",
           "`/punish` — Issue a reminder, strike, demotion, or termination. Select a Discord user to receive the notice by DM.",
           "`/history` — View a member\u2019s punishment history.",
           "`/remove-punishment` — Select and remove one or more punishments from a member.",
           "",
           "**Settings**",
-          "`/settings` — Configure permissions, requirements, teams, log channels, and punishment DM messages.",
+          "`/settings` — Configure permissions, requirements, teams, log channels, and punishment DM messages. Leave logs use the Activity Logs channel.",
           "",
           "Some commands require the appropriate staff role configured in the main server. Use `/link` before commands that need a Roblox account."
         ].join("\n");
@@ -448,7 +452,7 @@ client.on("interactionCreate", async i => {
     if(i.isButton()&&i.customId==="cfg_logs"){
       await i.deferReply({ephemeral:true});
       if(!(await allowed(i,"settings")))return sendReply(i,{components:[embed("🔒 Settings access required","Your Server 1 role does not have settings access.")],flags:MessageFlags.IsComponentsV2,ephemeral:true});
-      const menu=new StringSelectMenuBuilder().setCustomId("cfg_log_category").setPlaceholder("Choose a log category").addOptions({label:"📊 Activity logs",value:"activity"},{label:"🏅 Ranking logs",value:"ranking"},{label:"⚖️ Punishment logs",value:"punishments"});
+      const menu=new StringSelectMenuBuilder().setCustomId("cfg_log_category").setPlaceholder("Choose a log category").addOptions({label:"📊 Activity logs (includes leaves)",value:"activity"},{label:"🏅 Ranking logs",value:"ranking"},{label:"⚖️ Punishment logs",value:"punishments"});
       return sendReply(i,{components:[embed("🗂️ Log channels","Choose which category to configure. Each category has its own channel in this server.").addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2});
     }
     if(i.isStringSelectMenu()&&i.customId==="cfg_log_category"){
