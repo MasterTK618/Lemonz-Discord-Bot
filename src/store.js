@@ -46,6 +46,18 @@ function settings(guildId) {
   current.tickets.pings = { ...base.tickets.pings, ...(current.tickets.pings || {}) };
   current.tickets.categories = { ...base.tickets.categories, ...(current.tickets.categories || {}) };
   current.tickets.ticketMessages = { ...base.tickets.ticketMessages, ...(current.tickets.ticketMessages || {}) };
+  if (current.tickets.panelTitle === "Contact Information") {
+    current.tickets.panelTitle = base.tickets.panelTitle;
+    current.tickets.panelMessage = base.tickets.panelMessage;
+  }
+  const oldTicketCopy = {
+    general: "🌿 **General Support**\nIf you have general inquiries about Lemonz or are experiencing issues at the restaurant, open a ticket here.",
+    relations: "🤝 **Relations Inquiries**\nContact our Relations Department about affiliations, partnerships, or alliance-related questions.",
+    staffing: "🍋 **Staffing Tickets**\nContact Staff Management to report staff concerns, rule breakers, or other staffing issues."
+  };
+  for (const key of Object.keys(oldTicketCopy)) {
+    if (current.tickets.ticketMessages[key] === oldTicketCopy[key]) current.tickets.ticketMessages[key] = base.tickets.ticketMessages[key];
+  }
   delete current.requirements.sessions;
   const oldTemplates = { warn: "A staff warning has been recorded.\\nReason: {reason}", strike: "A staff strike has been recorded.\\nReason: {reason}", demotion: "A staff demotion has been recorded.\\nReason: {reason}", termination: "Your staff role has been terminated.\\nReason: {reason}" };
   for (const key of Object.keys(oldTemplates)) if (current.punishmentMessages[key] === oldTemplates[key]) current.punishmentMessages[key] = base.punishmentMessages[key];
