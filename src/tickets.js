@@ -59,7 +59,8 @@ module.exports = function registerTickets(client, db, helpers) {
   };
   const panel = x => {
     const menu=new StringSelectMenuBuilder().setCustomId("lemonz_ticket_open").setPlaceholder("Choose a ticket category").addOptions(...Object.entries(kinds).map(([v,k])=>({label:k.label,value:v,emoji:k.emoji,description:descriptions[v].slice(0,90)})));
-    const card=embed(x.panelTitle||"🎟️ Lemonz Support",x.panelMessage||"Need help? Select a category below and our Support Team will assist you.");
+    const card=embed(x.panelTitle||"Lemonz Support",x.panelMessage||"Need help? Select a category below and our Support Team will assist you.");
+    card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl).setDescription("Lemonz Support banner")));
     return {components:[card.addActionRowComponents(new ActionRowBuilder().addComponents(menu))],flags:MessageFlags.IsComponentsV2};
   };
   const ticketControls = (t,x) => {
