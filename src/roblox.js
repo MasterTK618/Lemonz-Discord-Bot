@@ -11,6 +11,14 @@ async function getProfile(id) {
   if (!r.ok) throw new Error("Could not load Roblox profile.");
   return r.json();
 }
+async function getHeadshot(id) {
+  if (!id) return null;
+  const url = "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=" + encodeURIComponent(id) + "&size=150x150&format=Png&isCircular=true";
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const item = (await r.json()).data?.[0];
+  return item?.state === "Completed" ? item.imageUrl : null;
+}
 async function verifyBio(id, code) {
   const p = await getProfile(id);
   return String(p.description || "").includes(code);
@@ -48,4 +56,4 @@ async function assignRole(userId, roleId) {
   if (!r.ok) throw new Error("Roblox role assignment failed (" + r.status + "): " + (await r.text()).slice(0, 200));
   return r.json();
 }
-module.exports = { lookupUser, getProfile, verifyBio, getGroupRoles, assignRole };
+module.exports = { lookupUser, getProfile, getHeadshot, verifyBio, getGroupRoles, assignRole };
