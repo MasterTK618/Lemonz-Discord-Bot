@@ -11,6 +11,7 @@ const db = require("./store");
 const roblox = require("./roblox");
 const YELLOW = 0xF5D66F;
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
+client.on("error", err => console.error("Discord client error:", err));
 
 const embed = (title, description) => new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent("## " + title + "\n" + description + "\n\n-# Lemonz Utilities"));
 async function headshotEmbed(title, description, robloxId) {
@@ -575,6 +576,13 @@ function startActivityApi() {
       await db.save();
       res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, robloxUserId: u.robloxId }));
     } catch (e) { res.writeHead(400, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: e.message })); }
+  });
+  server.on("error", err => {
+    if (err.code === "EADDRINUSE") {
+      console.error("Activity API could not start: port " + (process.env.SERVER_PORT || process.env.PORT || 3000) + " is already in use. Discord bot will continue running; check for a duplicate process or change SERVER_PORT.");
+      return;
+    }
+    console.error("Activity API server error:", err);
   });
   server.listen(Number(process.env.SERVER_PORT || process.env.PORT || 3000), "0.0.0.0", () => console.log("Activity API listening"));
 }
