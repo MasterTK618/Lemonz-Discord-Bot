@@ -104,6 +104,7 @@ async function register() {
   if (!process.env.DISCORD_TOKEN || !process.env.DISCORD_CLIENT_ID) throw new Error("Missing DISCORD_TOKEN or DISCORD_CLIENT_ID.");
   const rest = new REST({ version: "10" }).setToken(process.env.DISCORD_TOKEN);
   const guildIds = [process.env.DISCORD_GUILD_ID_1, process.env.DISCORD_GUILD_ID_2].filter(Boolean);
+  console.log("Registering commands:", commands.map(c => c.name).join(", "));
   if (guildIds.length) {
     for (const guildId of [...new Set(guildIds)]) {
       await rest.put(Routes.applicationGuildCommands(process.env.DISCORD_CLIENT_ID, guildId), { body: commands });
