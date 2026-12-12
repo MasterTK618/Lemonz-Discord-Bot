@@ -18,13 +18,14 @@ module.exports = function registerTickets(client, db, helpers) {
     };
     const view=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
     const chat=[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AttachFiles];
+    const seniorRoles=[...new Set([...c.directorRoles,...c.presidentialRoles])];
+    const staffRoles=[...new Set([...c.supportRoles,...c.executiveRoles,...seniorRoles])];
     put(guild.roles.everyone.id,[],[PermissionFlagsBits.ViewChannel]);
     put(t.ownerId,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
     if(t.claimedBy)put(t.claimedBy,[...view,...(t.closed?[]:chat)],t.closed?chat:[]);
-    const allStaff=[...new Set([...c.supportRoles,...c.executiveRoles,...c.directorRoles,...c.presidentialRoles])];
-    for(const id of allStaff){
-      const senior=c.directorRoles.includes(id)||c.presidentialRoles.includes(id);
-      const hiddenByEscalation=t.escalated&&c.executiveRoles.includes(id)&&!senior;
+    for(const id of staffRoles){
+      const senior=seniorRoles.includes(id);
+      const hiddenByEscalation=!!t.escalated&&!senior;
       const mayChat=!t.closed&&(!claimed||!t.claimedBy||senior);
       put(id,hiddenByEscalation?[]:view,hiddenByEscalation?[PermissionFlagsBits.ViewChannel]:mayChat?[]:chat);
     }
@@ -108,10 +109,10 @@ module.exports = function registerTickets(client, db, helpers) {
     try{
       if(!m.guild||m.author.bot||!m.content.startsWith("-"))return;
       const [raw,...args]=m.content.trim().slice(1).split(/\s+/),cmd=(raw||"").toLowerCase(),t=get(m.channel.id),x=cfg(m.guild.id);
-      if(cmd==="supporthelp")return m.reply({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen — reopen a closed ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
+      if(cmd==="supporthelp")return m.reply({components:[embed("Ticket Commands","-support — post the panel (Settings access required)\n-supporthelp — show help\n-rename name — rename this ticket (e.g. -rename trey)\n-claim — claim and restrict access\n-unclaim — restore normal staff access\n-close — close and archive transcript\n-reopen — reopen a closed ticket\n-delete — archive transcript and delete channel\n-escalate — ping Directors and remove Executive access")],flags:MessageFlags.IsComponentsV2});
       if(cmd==="support"){if(!(await helpers.canManageSettings(m.author.id)))return m.reply("You need Settings access in the main management server.");return m.channel.send(panel(x));}
       if(!t)return;
-      if(cmd==="rename"){if(!isStaff(m.member,x))return m.reply("You cannot rename tickets.");const name=args.join("-").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").slice(0,80);if(!name)return m.reply("Usage: -rename new-name");await m.channel.setName(name.startsWith("ticket-")?name:"ticket-"+name);return m.channel.send("Ticket renamed by <@"+m.author.id+">.");}
+      if(cmd==="rename"){if(!isStaff(m.member,x))return m.reply("You cannot rename tickets.");const name=args.join("-").replace(/^#+/,"").toLowerCase().replace(/[^a-z0-9-]/g,"").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,90);if(!name)return m.reply("Usage: -rename trey");await m.channel.setName(name);return m.channel.send("Ticket renamed to <#"+m.channel.id+">.");}
       if(cmd==="claim"){if(!isStaff(m.member,x))return m.reply("You cannot claim tickets.");if(t.claimedBy)return m.reply("Already claimed by <@"+t.claimedBy+">.");t.claimedBy=m.author.id;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,true));await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("🔒 Claimed by <@"+m.author.id+">. Other staff can still view this ticket, but only the opener, claimer, Directors, and Presidential team can reply.");}
       if(cmd==="unclaim"){if(!isStaff(m.member,x))return m.reply("You cannot unclaim tickets.");if(!t.claimedBy)return m.reply("This ticket is not claimed.");if(t.claimedBy!==m.author.id&&!isSenior(m.member,x))return m.reply("Only the claimer, Directors, or Presidential team can unclaim.");t.claimedBy=null;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,false));await db.save();await refreshTicketPanel(m.channel,t,x);return m.channel.send("Ticket unclaimed; normal staff access restored.");}
       if(cmd==="escalate"||cmd==="esclate"){if(!isStaff(m.member,x))return m.reply("You cannot escalate tickets.");if(t.escalated)return m.reply("Already escalated.");t.escalated=true;await m.channel.permissionOverwrites.set(permissions(m.guild,t,x,!!t.claimedBy));await db.save();return m.channel.send({content:"🚨 Escalated by <@"+m.author.id+"> "+(x.directorRoles.map(id=>"<@&"+id+">").join(" ")||"Directors role not configured."),allowedMentions:{roles:x.directorRoles}});}
