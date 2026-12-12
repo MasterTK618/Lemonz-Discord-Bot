@@ -55,6 +55,14 @@ function settings(guildId) {
     relations: "🤝 **Relations Inquiries**\nContact our Relations Department about affiliations, partnerships, or alliance-related questions.",
     staffing: "🍋 **Staffing Tickets**\nContact Staff Management to report staff concerns, rule breakers, or other staffing issues."
   };
+  const previousTicketCopy = {
+    general: "Have a question about Lemonz, need help at the restaurant, or experiencing an issue? Open a General Support ticket and our team will be happy to assist. Please provide as much detail as possible and allow our staff time to respond.",
+    relations: "Interested in partnering with Lemonz, have an affiliate question, or need assistance with an existing alliance? Open a Relations ticket to speak with our Relations team.",
+    staffing: "Need to report a staff concern, rule violation, exploiter, or possible staff misconduct? Open a Staffing ticket and provide clear details and any relevant evidence. Reports are handled privately."
+  };
+  for (const key of Object.keys(previousTicketCopy)) {
+    if (current.tickets.ticketMessages[key] === previousTicketCopy[key]) current.tickets.ticketMessages[key] = base.tickets.ticketMessages[key];
+  }
   for (const key of Object.keys(oldTicketCopy)) {
     if (current.tickets.ticketMessages[key] === oldTicketCopy[key]) current.tickets.ticketMessages[key] = base.tickets.ticketMessages[key];
   }
