@@ -73,13 +73,13 @@ module.exports = function registerTickets(client, db, helpers) {
   };
   const ticketWelcome = (t,x,item) => {
     const status=t.closed?"🔴 Closed":t.claimedBy?"🟡 Claimed":"🟢 Unclaimed";
-    const assignment=t.claimedBy?"\\n**Assigned to**\\n<@"+t.claimedBy+">":"";
+    const assignment=t.claimedBy?"\n**Assigned to**\n<@"+t.claimedBy+">":"";
     const purpose=x.ticketMessages[t.kind]||descriptions[t.kind];
     const card=embed("Lemonz | "+item.label,
       "Thanks for contacting Lemonz, <@"+t.ownerId+">."+
-      "\\n\\n**How we can help**\\n"+purpose+
-      "\\n\\n**Ticket status**\\n"+status+assignment+
-      "\\n\\nPlease explain your concern below. You can attach screenshots or other relevant evidence if needed. Our team will respond as soon as possible.");
+      "\n\n**How we can help**\n"+purpose+
+      "\n\n**Ticket status**\n"+status+assignment+
+      "\n\nPlease explain your concern below. You can attach screenshots or other relevant evidence if needed. Our team will respond as soon as possible.");
     card.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerUrl).setDescription("Lemonz Support")));
     return {components:[card.addActionRowComponents(ticketControls(t,x))],flags:MessageFlags.IsComponentsV2};
   };
@@ -118,19 +118,19 @@ module.exports = function registerTickets(client, db, helpers) {
       const [raw,...args]=m.content.trim().slice(1).split(/\s+/),cmd=(raw||"").toLowerCase(),t=get(m.channel.id),x=cfg(m.guild.id);
       if(["support","supporthelp","rename","add","remove","claim","unclaim","escalate","esclate","close","reopen","delete"].includes(cmd)) await m.delete().catch(()=>{});
       if(cmd==="supporthelp")return m.channel.send({components:[embed("Ticket Commands",
-        "**General**\\n"+
-        "`-support` — Post the support panel.\\n"+
-        "`-supporthelp` — Show this command list.\\n\\n"+
-        "**Ticket controls**\\n"+
-        "`-claim` — Claim a ticket.\\n"+
-        "`-unclaim` — Release a claimed ticket.\\n"+
-        "`-rename name` — Rename the ticket.\\n"+
-        "`-close` — Close the ticket and save its transcript.\\n"+
-        "`-reopen <channel ID>` — Reopen a closed ticket.\\n"+
-        "`-delete` — Save the transcript and delete the ticket.\\n\\n"+
-        "**Access and escalation**\\n"+
-        "`-add @user/@role` — Give someone access.\\n"+
-        "`-remove @user/@role` — Remove someone's access.\\n"+
+        "**General**\n"+
+        "`-support` — Post the support panel.\n"+
+        "`-supporthelp` — Show this command list.\n\n"+
+        "**Ticket controls**\n"+
+        "`-claim` — Claim a ticket.\n"+
+        "`-unclaim` — Release a claimed ticket.\n"+
+        "`-rename name` — Rename the ticket.\n"+
+        "`-close` — Close the ticket and save its transcript.\n"+
+        "`-reopen <channel ID>` — Reopen a closed ticket.\n"+
+        "`-delete` — Save the transcript and delete the ticket.\n\n"+
+        "**Access and escalation**\n"+
+        "`-add @user/@role` — Give someone access.\n"+
+        "`-remove @user/@role` — Remove someone's access.\n"+
         "`-escalate` — Escalate to Directors and restrict Executive access."
       )],flags:MessageFlags.IsComponentsV2});
       if(cmd==="support"){if(!(await helpers.canManageSettings(m.author.id)))return m.channel.send("You need Settings access in the main management server.");return m.channel.send(panel(x));}
