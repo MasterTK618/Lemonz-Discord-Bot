@@ -185,7 +185,7 @@ client.on("interactionCreate", async i => {
             }
 
             const data = await response.json();
-            const robloxId = String(data.robloxID || data.robloxId || data.roblox_id || data.user?.robloxId || "");
+            const robloxId = String(data.RobloxID || data.robloxID || data.robloxId || data.roblox_id || data.user?.RobloxID || data.user?.robloxId || "");
             if (!/^\\d+$/.test(robloxId)) { notVerified++; continue; }
 
             const existingId = db.raw().discordLinks[member.id];
