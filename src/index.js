@@ -214,8 +214,8 @@ client.on("interactionCreate", async i => {
           "**Not verified in Bloxlink:** " + notVerified,
           "**Conflicts skipped:** " + conflicts,
           "**Errors:** " + errors
-        ].join("\\n");
-        return sendReply(i, { components: [embed("Bloxlink sync complete", summary + "\\n\\nOnly members of the main management server were checked. Existing conflicting links were left unchanged.")], flags: MessageFlags.IsComponentsV2, ephemeral: true });
+        ].join("\n");
+        return sendReply(i, { components: [embed("Bloxlink sync complete", summary + "\n\nOnly members of the main management server were checked. Existing conflicting links were left unchanged.")], flags: MessageFlags.IsComponentsV2, ephemeral: true });
       }
       if (cmd === "help") {
         const content = [
