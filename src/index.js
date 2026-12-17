@@ -98,7 +98,8 @@ const commands = [
   new SlashCommandBuilder().setName("leave-manage").setDescription("Manage staff leaves").addStringOption(o=>o.setName("action").setDescription("Action").setRequired(true).addChoices({name:"Current leaves",value:"current"},{name:"End a leave early",value:"end"},{name:"Leave history",value:"history"})).addStringOption(o=>o.setName("user").setDescription("Optional member; required to end a leave").setRequired(false)).toJSON(),
   target("remove-punishment","Remove one or more punishments from a member"),
   new SlashCommandBuilder().setName("help").setDescription("View Lemonz bot commands and instructions").toJSON(),
-  new SlashCommandBuilder().setName("settings").setDescription("Open Lemonz settings").toJSON()
+  new SlashCommandBuilder().setName("settings").setDescription("Open Lemonz settings").toJSON(),
+  new SlashCommandBuilder().setName("sync-links").setDescription("Import verified Bloxlink accounts from the main management server").toJSON()
 ];
 
 async function register() {
@@ -155,6 +156,67 @@ client.on("interactionCreate", async i => {
       const cmd = i.commandName;
       await i.deferReply({ ephemeral: !["leaderboard", "profile"].includes(cmd) });
 
+      if (cmd === "sync-links") {
+        if (i.guildId !== authorityGuildId) return sendReply(i, { content: "Run this command in the main management server (Server 1).", ephemeral: true });
+        if (!(await gate(i, "settings"))) return;
+        const apiKey = process.env.BLOXLINK_API;
+        if (!apiKey) return sendReply(i, { content: "BLOXLINK_API is missing from the bot's environment variables. Add it in Bot-Hosting and restart the bot.", ephemeral: true });
+
+        const guild = await client.guilds.fetch(authorityGuildId);
+        const members = await guild.members.fetch();
+        let imported = 0, alreadyLinked = 0, notVerified = 0, conflicts = 0, errors = 0;
+        const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+        for (const member of members.values()) {
+          if (member.user.bot) continue;
+          try {
+            const response = await fetch("https://api.blox.link/v4/public/guilds/" + authorityGuildId + "/discord-to-roblox/" + member.id, {
+              method: "GET",
+              headers: { Authorization: apiKey },
+              signal: AbortSignal.timeout(12000)
+            });
+            if (response.status === 404) { notVerified++; continue; }
+            if (response.status === 429) { errors++; await pause(2500); continue; }
+            if (!response.ok) {
+              const detail = await response.text().catch(() => "");
+              console.error("[Bloxlink] Lookup failed for Discord user " + member.id + ": HTTP " + response.status + " " + detail.slice(0, 250));
+              errors++;
+              continue;
+            }
+
+            const data = await response.json();
+            const robloxId = String(data.robloxID || data.robloxId || data.roblox_id || data.user?.robloxId || "");
+            if (!/^\\d+$/.test(robloxId)) { notVerified++; continue; }
+
+            const existingId = db.raw().discordLinks[member.id];
+            if (existingId && String(existingId) !== robloxId) { conflicts++; continue; }
+            const existingOwner = db.allUsers().find(user => String(user.robloxId) === robloxId && (user.discordIds || []).some(id => id !== member.id && db.raw().discordLinks[id] === robloxId));
+            if (existingOwner) { conflicts++; continue; }
+            if (existingId === robloxId) { alreadyLinked++; continue; }
+
+            const profile = await roblox.lookupUser(robloxId).catch(() => null);
+            const username = profile?.username || data.username || data.robloxUsername || data.user?.username || ("Roblox user " + robloxId);
+            const record = db.getUser(robloxId, username);
+            if (!record.discordIds.includes(member.id)) record.discordIds.push(member.id);
+            db.raw().discordLinks[member.id] = robloxId;
+            imported++;
+            await pause(350);
+          } catch (error) {
+            console.error("[Bloxlink] Sync error for Discord user " + member.id + ":", error.message || error);
+            errors++;
+          }
+        }
+
+        await db.save();
+        const summary = [
+          "**Imported:** " + imported,
+          "**Already linked:** " + alreadyLinked,
+          "**Not verified in Bloxlink:** " + notVerified,
+          "**Conflicts skipped:** " + conflicts,
+          "**Errors:** " + errors
+        ].join("\\n");
+        return sendReply(i, { components: [embed("Bloxlink sync complete", summary + "\\n\\nOnly members of the main management server were checked. Existing conflicting links were left unchanged.")], flags: MessageFlags.IsComponentsV2, ephemeral: true });
+      }
       if (cmd === "help") {
         const content = [
           "**Linking**",
