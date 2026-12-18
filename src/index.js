@@ -308,7 +308,8 @@ client.on("interactionCreate", async i => {
       if(cmd==="profile"){
         const {found,record:u}=await resolveTarget(i);let rank="Not in the configured group";try{const groupRole=await roblox.getGroupRank(found.id);if(groupRole)rank=groupRole.name+" (rank "+groupRole.rank+")";}catch(err){console.error("Profile group-rank lookup failed:",err.message);}
         const req=db.settings(i.guildId).requirements,weeklyHours=(u.activityMinutes/60).toFixed(1),overallHours=(u.activityMinutesAllTime/60).toFixed(1),goalHours=(req.minutes/60).toFixed(1);
-        const details="**Username:** "+clean(found.username)+"\n**Rank:** "+clean(rank)+"\n\n**Hours this week:** "+weeklyHours+"\n**Overall Hours:** "+overallHours+"\n\n**Shifts this week:** "+u.activitySessions+"\n**Overall Shifts:** "+u.activitySessionsAllTime+"\n\n**Requirement Goals:** "+weeklyHours+"/"+goalHours+" hours";
+        const profileUrl="https://www.roblox.com/users/"+found.id+"/profile";
+        const details="**Username:** ["+clean(found.username)+"]("+profileUrl+")\n**Roblox ID:** `"+found.id+"`\n**Profile:** "+profileUrl+"\n**Rank:** "+clean(rank)+"\n\n**Hours this week:** "+weeklyHours+"\n**Overall Hours:** "+overallHours+"\n\n**Shifts this week:** "+u.activitySessions+"\n**Overall Shifts:** "+u.activitySessionsAllTime+"\n\n**Requirement Goals:** "+weeklyHours+"/"+goalHours+" hours";
         return sendReply(i,{components:[await headshotEmbed("👤 Staff Profile",details,found.id)],flags:MessageFlags.IsComponentsV2});
       }
 
