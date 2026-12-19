@@ -91,7 +91,7 @@ const commands = [
   new SlashCommandBuilder().setName("session").setDescription("Announce a shift session").addIntegerOption(o=>o.setName("duration").setDescription("How long the shift will last, in minutes").setMinValue(1).setMaxValue(1440).setRequired(true)).addUserOption(o=>o.setName("cohost").setDescription("Optional co-host (shown only in the session log)").setRequired(false)).toJSON(),
   new SlashCommandBuilder().setName("activityreport").setDescription("View activity for a staff team").addStringOption(o=>o.setName("team").setDescription("Staff team").setRequired(true).addChoices({name:"Management",value:"management"},{name:"Coordinators",value:"coordinators"},{name:"Executives",value:"executives"})).toJSON(),
   new SlashCommandBuilder().setName("adjust-activity").setDescription("Add, subtract, or set activity").addStringOption(o=>o.setName("action").setDescription("Adjustment action").setRequired(true).addChoices({name:"Add",value:"add"},{name:"Subtract",value:"subtract"},{name:"Set",value:"set"})).addStringOption(o=>o.setName("type").setDescription("Activity type").setRequired(true).addChoices({name:"Minutes",value:"minutes"},{name:"Shifts",value:"shifts"})).addIntegerOption(o=>o.setName("amount").setDescription("Amount").setMinValue(0).setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
-  ...["promote","demote","setrank"].map(n=>new SlashCommandBuilder().setName(n).setDescription("Assign a Roblox group rank").addStringOption(o=>o.setName("username").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON()),
+  new SlashCommandBuilder().setName("rank").setDescription("Set a member’s Roblox group rank").addStringOption(o=>o.setName("user").setDescription("Roblox username").setRequired(true)).addStringOption(o=>o.setName("rank").setDescription("Choose a Roblox group rank").setRequired(true).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("punish").setDescription("Issue a staff punishment").addStringOption(o=>o.setName("type").setDescription("Punishment type").setRequired(true).addChoices({name:"Reminder",value:"warn"},{name:"Strike",value:"strike"},{name:"Demotion",value:"demotion"},{name:"Termination",value:"termination"})).addStringOption(o=>o.setName("reason").setDescription("Reason").setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).addAttachmentOption(o=>o.setName("evidence").setDescription("Optional image evidence (not sent to the member)").setRequired(false)).toJSON(),
   new SlashCommandBuilder().setName("history").setDescription("View a member punishment history").addStringOption(o=>o.setName("user").setDescription("Discord mention or Roblox username").setRequired(true)).toJSON(),
   new SlashCommandBuilder().setName("leave").setDescription("Submit a staff leave").addStringOption(o=>o.setName("reason").setDescription("Reason for leave").setRequired(true)).addStringOption(o=>o.setName("start").setDescription("Start date YYYY-MM-DD").setRequired(true)).addStringOption(o=>o.setName("end").setDescription("End date YYYY-MM-DD").setRequired(true)).addStringOption(o=>o.setName("user").setDescription("Optional member; blank means yourself").setRequired(false)).toJSON(),
@@ -144,7 +144,7 @@ client.once("ready", () => { console.log("Lemonz online as " + client.user.tag);
 client.on("interactionCreate", async i => {
   try {
     if (i.isAutocomplete()) {
-      if (["promote", "demote", "setrank"].includes(i.commandName) && i.options.getFocused(true).name === "rank") {
+      if (i.commandName === "rank" && i.options.getFocused(true).name === "rank") {
         const roles = await roblox.getGroupRoles();
         const query = String(i.options.getFocused()).toLowerCase();
         return i.respond(roles.filter(r => (r.name + " " + r.rank).toLowerCase().includes(query)).slice(0, 25)
@@ -230,7 +230,7 @@ client.on("interactionCreate", async i => {
           "",
           "**Profiles and ranking**",
           "`/profile` — View a member’s Roblox rank and activity.",
-          "`/promote`, `/demote`, `/setrank` — Change a Roblox group rank.",
+          "`/rank user rank` — Set a member’s Roblox group rank.",
           "",
           "**Leaves**",
           "`/leave` — Submit a leave for yourself or another member if permitted.",
@@ -344,17 +344,17 @@ client.on("interactionCreate", async i => {
         const next=action==="add"?old+amount:action==="subtract"?Math.max(0,old-amount):amount,delta=next-old;u[field]=next;u[all]=Math.max(0,u[all]+delta);await db.save();
         const e=await headshotEmbed("🛠️ Activity Updated","**"+clean(found.username)+"**\n"+type+": **"+old+" → "+next+"**\nAction: **"+action+"**\nBy: <@"+i.user.id+">",found.id);await log(i.guild,"activity",e);return sendReply(i,{components:[e],flags:MessageFlags.IsComponentsV2});
       }
-      if (["promote", "demote", "setrank"].includes(cmd)) {
+      if (cmd === "rank") {
         if (!(await gate(i, "ranking"))) return;
-        const found = await roblox.lookupUser(i.options.getString("username")), roleId = i.options.getString("rank");
+        const found = await roblox.lookupUser(i.options.getString("user")), roleId = i.options.getString("rank");
         const groupRoles = await roblox.getGroupRoles();
         const selectedRole = groupRoles.find(r => String(r.id) === roleId);
         if (!selectedRole) return sendReply(i, { content: "That rank could not be found in the configured Roblox group. Try selecting it again.", ephemeral: true });
         await roblox.assignRole(found.id, roleId);
         const u = db.getUser(found.id, found.username);
-        u.rankHistory.push({ action: cmd, roleId, by: i.user.id, at: new Date().toISOString() });
+        u.rankHistory.push({ action: "rank", roleId, by: i.user.id, at: new Date().toISOString() });
         await db.save();
-        const e = await headshotEmbed("Group Rank Changed", "**" + found.username + "**\nAction: **" + cmd + "**\nNew rank: **" + clean(selectedRole.name) + "** (rank " + selectedRole.rank + ")\nBy: <@" + i.user.id + ">", found.id);
+        const e = await headshotEmbed("Group Rank Changed", "**" + found.username + "**\nAction: **Rank set**\nNew rank: **" + clean(selectedRole.name) + "** (rank " + selectedRole.rank + ")\nBy: <@" + i.user.id + ">", found.id);
         await log(i.guild, "ranking", e);
         return sendReply(i, { components: [e], flags: MessageFlags.IsComponentsV2 });
       }
@@ -376,6 +376,7 @@ client.on("interactionCreate", async i => {
         let notice=db.settings(i.guildId).punishmentMessages?.[type]||"A Lemonz staffing notice has been issued.\n\nReason: {reason}";
         const replacements={"{user}":"<@"+recipient.id+">","{username}":found.username,"{reason}":reason,"{issuer}":i.user.username,"{rank}":"Unchanged","{strike_number}":String(strikeNumber||""),"{date}":issuedAt.toLocaleDateString("en-US"),"{expires}":expiresAt?expiresAt.toLocaleDateString("en-US"):"Does not expire","{appeal_link}":"https://forms.gle/NqVb2jDMGs6WWFoUA"};
         for(const [key,value] of Object.entries(replacements))notice=notice.replaceAll(key,value);
+        if(type==="strike"&&!notice.includes("{expires}"))notice=notice.trim()+"\n\n**Strike expires:** "+expiresAt.toLocaleDateString("en-US");
         const dmText=notice.trim()+"\n\n-# Sent by: "+i.user.username+" | Lemonz Utilities";
         const dm=new ContainerBuilder().setAccentColor(YELLOW).addTextDisplayComponents(new TextDisplayBuilder().setContent(dmText));
         if(evidence)dm.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(evidence.url).setDescription("Punishment evidence")));
